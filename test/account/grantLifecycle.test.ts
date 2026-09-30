@@ -7,7 +7,11 @@ import { beforeEach, describe, it } from 'node:test';
 import {
   type Bytes32,
   type GrantScope,
+  grantIdFor,
   hexOf,
+  issueArguments,
+  issueCall,
+  issueRuleRefusal,
   k1PublicKey,
   k1SecretKey,
   objectCommitPreimage,
@@ -20,7 +24,7 @@ import {
 import { Account } from './AccountSimulator.ts';
 import { K256Device } from './devices.ts';
 import { AGENT_CLIENT_ID } from './fixtures.ts';
-import { grantIdFor, issueArguments, issueCall, readOnlyScope, spendScope } from './grants.ts';
+import { readOnlyScope, spendScope } from './grants.ts';
 
 
 const issue = (account: Account, grantId: Bytes32, scope: GrantScope) =>
@@ -88,10 +92,17 @@ describe('issue_grant on the JubJub device arm', () => {
     ];
     for (const [rule, scope, needle] of cases) {
       it(rule, async () => {
-        await assert.rejects(issue(account, grantId, scope()), needle);
+        const refused = scope();
+        assert.match(issueRuleRefusal(refused) ?? '', needle);
+        await assert.rejects(issue(account, grantId, refused), needle);
         assert.equal((await account.state()).grants.member(grantId), false);
       });
     }
+
+    it('are passed by a spend scope and a read-only scope, on the client as on chain', () => {
+      assert.equal(issueRuleRefusal(spendScope()), undefined);
+      assert.equal(issueRuleRefusal(readOnlyScope()), undefined);
+    });
   });
 
   describe('re-issue', () => {

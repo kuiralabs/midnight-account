@@ -11,13 +11,16 @@ import { Contract, type Ledger } from '../managed/Account/contract/index.js';
 // provider and the compiled contract both read.
 export const ACCOUNT_ARTEFACTS = fileURLToPath(new URL('../managed/Account', import.meta.url));
 
-type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
+export type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
 
 // MIP-0012 section 6.5: the wallet-local coin store, keyed by color in hex.
 export type AccountPrivateState = { readonly coins: Readonly<Record<string, StoredCoin>> };
 
 // The circuits a proof is made for: every impure circuit of the account.
 export type AccountCircuitId = ContractTypes.ProvableCircuitId<Contract<AccountPrivateState>>;
+
+// The arguments a circuit takes, in declaration order.
+export type AccountCircuitArguments<K extends AccountCircuitId> = ContractTypes.CircuitParameters<Contract<AccountPrivateState>, K>;
 
 export const EMPTY_PRIVATE_STATE: AccountPrivateState = { coins: {} };
 

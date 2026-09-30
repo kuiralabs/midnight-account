@@ -10,39 +10,26 @@ import {
   type Envelope,
   type GrantCall,
   type GrantKey,
+  type GrantOpenings,
   type GrantRecord,
-  type GrantScope,
+  type Issued,
   type K1Signature,
   type Point,
   grantChallengePreimage,
+  grantIdFor,
+  grantOpenings,
   k1PublicKey,
   k1SecretKey,
-  originHash,
   sha256,
   signK1Grant,
   signV1,
   v1PublicKey,
   v1SecretKey,
 } from '../../src/index.ts';
-import { grantIdFor } from './grants.ts';
 import { toRuntimePoint, toRuntimeSecp256k1 } from './runtime.ts';
 
-// What the owner's client returns with an issued grant.
-export type Issued = { readonly clientId: string; readonly slot: number; readonly scope: GrantScope };
-
-// The openings every grant twin takes after the key (section 6.1).
-type Openings = readonly [
-  originHash: Bytes32,
-  slot: bigint,
-  scopeSalt: Bytes32,
-  recipientKind: bigint,
-  pinnedRecipient: Bytes32,
-  maxCoinValue: bigint,
-  spentPrev: bigint,
-];
-
-export type V1GrantAuthorisation = readonly [pk: JubjubPoint, ...Openings, sigR: JubjubPoint, sigS: bigint, grindNonce: bigint];
-export type K1GrantAuthorisation = readonly [pk: Secp256k1Point, envelope: bigint, ...Openings, sig: K1Signature];
+export type V1GrantAuthorisation = readonly [pk: JubjubPoint, ...GrantOpenings, sigR: JubjubPoint, sigS: bigint, grindNonce: bigint];
+export type K1GrantAuthorisation = readonly [pk: Secp256k1Point, envelope: bigint, ...GrantOpenings, sig: K1Signature];
 
 abstract class Grantee {
   abstract readonly key: GrantKey;
@@ -60,9 +47,8 @@ abstract class Grantee {
     return this.issued;
   }
 
-  protected openings(): Openings {
-    const { clientId, slot, scope } = this.holding();
-    return [originHash(clientId), BigInt(slot), scope.salt, BigInt(scope.object.recipientKind), scope.object.recipient, scope.object.maxCoinValue, this.spent];
+  protected openings(): GrantOpenings {
+    return grantOpenings(this.holding(), this.spent);
   }
 }
 

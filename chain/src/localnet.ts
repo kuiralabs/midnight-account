@@ -22,6 +22,14 @@ setNetworkId(NETWORK_ID);
 // snippets). It pays the fees of the deploy and of the owner's calls.
 export const GENESIS_SEED = '0000000000000000000000000000000000000000000000000000000000000001';
 
+// Another funded genesis wallet (testkit-js's LocalTestEnvironment lists the
+// dev preset's four), which pays the agent's own fees: the agent is a
+// separate party from the owner.
+export const AGENT_FEE_SEED = '0000000000000000000000000000000000000000000000000000000000000002';
+
+// A third, whose shielded coin key is the merchant the agent pays.
+export const MERCHANT_SEED = '0000000000000000000000000000000000000000000000000000000000000003';
+
 export const LOCALNET: EnvironmentConfiguration = {
   networkId: NETWORK_ID,
   walletNetworkId: NETWORK_ID,

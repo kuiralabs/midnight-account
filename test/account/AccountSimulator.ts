@@ -14,18 +14,19 @@ import {
   type GrantRecord,
   type GrantScope,
   type HeldCoin,
+  type Issued,
   bootCommitmentPreimage,
   deviceEntryPreimage,
   fromHex,
   hexOf,
+  issueArguments,
+  issueCall,
   pointCoordinates,
   sha256,
 } from '../../src/index.ts';
 import { Contract, type Ledger, ledger } from '../../contract/managed/Account/contract/index.js';
 import { type Device, JubjubDevice } from './devices.ts';
 import { AGENT_CLIENT_ID } from './fixtures.ts';
-import type { Issued } from './grantees.ts';
-import { issueArguments, issueCall } from './grants.ts';
 import { type RuntimeCoin, toRuntimeCoin, toRuntimePoint } from './runtime.ts';
 
 // The wallet-local coin store of MIP-0012 section 6.5, keyed by color.

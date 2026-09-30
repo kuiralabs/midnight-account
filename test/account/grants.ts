@@ -1,23 +1,9 @@
-// Grants as an owner's client builds them: a grantee key at an origin and
-// slot gives the `grant_id` (grants draft section 4.3), and a plaintext scope
-// (section 4.2) gives both the `issue_grant` arguments and the scope digest
-// the device signs.
+// The scopes the grant tests issue (grants draft section 4.2). The client
+// side of issuance is the library's (src/grants/issuance.ts).
 
 import { randomBytes } from 'node:crypto';
-import {
-  type Bytes32,
-  type DeviceCall,
-  type GrantKey,
-  type GrantScope,
-  grantIdPreimage,
-  originHash,
-  scopeDigestPreimage,
-  sha256,
-} from '../../src/index.ts';
+import type { Bytes32, GrantScope } from '../../src/index.ts';
 import { COLOR } from './fixtures.ts';
-
-export const grantIdFor = (self: Bytes32, key: GrantKey, clientId: string, slot = 0): Bytes32 =>
-  sha256(grantIdPreimage(self, key, originHash(clientId), slot));
 
 const freshSalt = (): Bytes32 => new Uint8Array(randomBytes(32));
 const ZERO = new Uint8Array(32);
@@ -52,38 +38,3 @@ export const readOnlyScope = (): GrantScope => ({
   cap: 0n,
   readPkHash: READ_PK_HASH,
 });
-
-export const issueCall = (grantId: Bytes32, scope: GrantScope): DeviceCall => ({
-  circuit: 'issue_grant',
-  grantId,
-  scopeDigest: sha256(scopeDigestPreimage(scope)),
-});
-
-// The plaintext scope as `issue_grant_with_<a>` takes it, in section 4.2's
-// order, after the grant_id: four flags, color, recipient_kind, recipient,
-// max_coin_value, rp_id_hash, per_call_cap, cap, expires_at, read_pk_hash,
-// window_len, window_cap, scope_salt.
-export type IssueArguments = readonly [
-  Bytes32, boolean, boolean, boolean, boolean, Bytes32, bigint, Bytes32, bigint, Bytes32, bigint, bigint, bigint, Bytes32, bigint, bigint, Bytes32,
-];
-
-export const issueArguments = (grantId: Bytes32, scope: GrantScope): IssueArguments =>
-  [
-    grantId,
-    scope.withdrawUnshielded,
-    scope.withdrawShielded,
-    scope.withdrawShieldedToContract,
-    scope.read,
-    scope.object.color,
-    BigInt(scope.object.recipientKind),
-    scope.object.recipient,
-    scope.object.maxCoinValue,
-    scope.rpIdHash,
-    scope.perCallCap,
-    scope.cap,
-    scope.expiresAt,
-    scope.readPkHash,
-    scope.windowLen,
-    scope.windowCap,
-    scope.salt,
-  ] as const;
