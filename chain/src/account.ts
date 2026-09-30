@@ -1,0 +1,40 @@
+// The account contract as midnight-js takes it: the 0.35.0 build of
+// ../contract/Account.compact (npm run compile), its `held_coin` witness over
+// the wallet-local coin store, and its proving artefacts on disk.
+
+import { fileURLToPath } from 'node:url';
+import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
+import { Contract, type Ledger } from '../managed/Account/contract/index.js';
+
+// The directory holding the build's keys and zkir, which the zk-config
+// provider and the compiled contract both read.
+export const ACCOUNT_ARTEFACTS = fileURLToPath(new URL('../managed/Account', import.meta.url));
+
+type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
+
+// MIP-0012 section 6.5: the wallet-local coin store, keyed by color in hex.
+export type AccountPrivateState = { readonly coins: Readonly<Record<string, StoredCoin>> };
+
+// The circuits a proof is made for: every impure circuit of the account.
+export type AccountCircuitId = ContractTypes.ProvableCircuitId<Contract<AccountPrivateState>>;
+
+export const EMPTY_PRIVATE_STATE: AccountPrivateState = { coins: {} };
+
+const witnesses = {
+  held_coin: ({ privateState }: WitnessContext<Ledger, AccountPrivateState>, color: Uint8Array): [AccountPrivateState, StoredCoin] => {
+    const coin = privateState.coins[Buffer.from(color).toString('hex')];
+    if (coin === undefined) throw new Error(`no held coin of color ${Buffer.from(color).toString('hex')}`);
+    return [privateState, coin];
+  },
+};
+
+// Every circuit a proof is made for, in the build's own order.
+const roster = new Contract<AccountPrivateState>(witnesses).provableCircuits;
+const isAccountCircuit = (name: string): name is AccountCircuitId => name in roster;
+export const ACCOUNT_CIRCUITS: readonly AccountCircuitId[] = Object.keys(roster).filter(isAccountCircuit);
+
+export const compiledAccount = CompiledContract.make<Contract<AccountPrivateState>>('Account', Contract<AccountPrivateState>).pipe(
+  CompiledContract.withWitnesses(witnesses),
+  CompiledContract.withCompiledFileAssets(ACCOUNT_ARTEFACTS),
+);
