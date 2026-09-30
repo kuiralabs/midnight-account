@@ -10,6 +10,9 @@ import { createSimulator } from '@openzeppelin/compact-simulator';
 import {
   type Bytes32,
   type DeviceCall,
+  type GrantCall,
+  type GrantRecord,
+  type GrantScope,
   type HeldCoin,
   bootCommitmentPreimage,
   deviceEntryPreimage,
@@ -20,6 +23,9 @@ import {
 } from '../../src/index.ts';
 import { Contract, type Ledger, ledger } from '../../contract/managed/Account/contract/index.js';
 import { type Device, JubjubDevice } from './devices.ts';
+import { AGENT_CLIENT_ID } from './fixtures.ts';
+import type { Issued } from './grantees.ts';
+import { issueArguments, issueCall } from './grants.ts';
 import { type RuntimeCoin, toRuntimeCoin, toRuntimePoint } from './runtime.ts';
 
 // The wallet-local coin store of MIP-0012 section 6.5, keyed by color.
@@ -53,6 +59,20 @@ export type Circuits = SimulatorInstance['circuits']['impure'];
 // admit either refusal on this arm, so every such row matches both.
 export const V1_MISMATCH = /invalid signature|exceeds maximum value \d+ of Field type/;
 
+export type DeployOptions = {
+  readonly encKey?: Bytes32;
+  // Block time the kernel observes, in seconds since the UNIX epoch.
+  readonly time?: number;
+};
+
+// Anything that signs grant calls for its own arm.
+type GrantSigning<A> = {
+  spent: bigint;
+  issued: Issued | undefined;
+  grantId(self: Bytes32): Bytes32;
+  authorise(self: Bytes32, record: GrantRecord, call: GrantCall): A;
+};
+
 // Anything that signs device calls for its own arm.
 type Signing<A> = { useCounter: bigint; authorise(self: Bytes32, call: DeviceCall, authNonce: bigint): A };
 
@@ -72,22 +92,22 @@ export class Account<Boot extends Device = JubjubDevice> {
 
   // MIP-0013 section 3: deployed dormant under a boot commitment to one key,
   // on the arm the account is born on.
-  static deploy(encKey?: Bytes32): Promise<Account<JubjubDevice>> {
-    return Account.bornOn(new JubjubDevice(), encKey);
+  static deploy(options?: DeployOptions): Promise<Account<JubjubDevice>> {
+    return Account.bornOn(new JubjubDevice(), options);
   }
 
-  static async bornOn<B extends Device>(bootDevice: B, encKey: Bytes32 = new Uint8Array(randomBytes(32))): Promise<Account<B>> {
+  static async bornOn<B extends Device>(bootDevice: B, { encKey = new Uint8Array(randomBytes(32)), time = 0 }: DeployOptions = {}): Promise<Account<B>> {
     const salt = new Uint8Array(randomBytes(32));
     const boot = sha256(bootCommitmentPreimage(bootDevice.arm, salt, bootDevice.pk));
     // Every account at its own address, as on a chain; the dry simulator's
     // default gives every contract the same one.
     const address = hexOf(new Uint8Array(randomBytes(32)));
-    return new Account(await Simulator.create([boot, encKey], { contractAddress: address }), bootDevice, salt);
+    return new Account(await Simulator.create([boot, encKey], { contractAddress: address, time }), bootDevice, salt);
   }
 
   // Deployed and activated, the common starting point.
-  static async active(): Promise<Account<JubjubDevice>> {
-    const account = await Account.deploy();
+  static async active(options?: DeployOptions): Promise<Account<JubjubDevice>> {
+    const account = await Account.deploy(options);
     await account.activate();
     return account;
   }
@@ -125,6 +145,43 @@ export class Account<Boot extends Device = JubjubDevice> {
   async asDevice<A, T>(device: Signing<A>, call: DeviceCall, run: (auth: A) => Promise<T>): Promise<T> {
     const result = await run(await this.authorise(device, call));
     device.useCounter += 1n;
+    return result;
+  }
+
+  // The owner's boot device issues `scope` to `grantee` at `clientId` and
+  // `slot`; the grantee is handed the scope and salt (section 9.6).
+  async issueTo<A>(grantee: GrantSigning<A>, scope: GrantScope, clientId: string = AGENT_CLIENT_ID, slot = 0): Promise<Bytes32> {
+    grantee.issued = { clientId, slot, scope };
+    grantee.spent = 0n;
+    const id = grantee.grantId(this.self);
+    const boot: Device = this.bootDevice;
+    if (boot.arm === 'v1') {
+      await this.asDevice(boot, issueCall(id, scope), (auth) => this.circuits.issue_grant_with_jubjub(...issueArguments(id, scope), ...auth));
+    } else {
+      await this.asDevice(boot, issueCall(id, scope), (auth) => this.circuits.issue_grant_with_k256(...issueArguments(id, scope), ...auth));
+    }
+    return id;
+  }
+
+  // The record fields a grantee reads before signing (section 6.4, step 1);
+  // an absent record reads as a fresh one, so a call over it can be built
+  // and refused.
+  async grantRecord(grantId: Bytes32): Promise<GrantRecord> {
+    const { grants } = await this.state();
+    if (!grants.member(grantId)) return { grantId, issuedAt: 0n, nonce: 0n };
+    const record = grants.lookup(grantId);
+    return { grantId, issuedAt: record.issued_at, nonce: record.nonce };
+  }
+
+  async authoriseGrant<A>(grantee: GrantSigning<A>, call: GrantCall): Promise<A> {
+    return grantee.authorise(this.self, await this.grantRecord(grantee.grantId(this.self)), call);
+  }
+
+  // Runs a grant twin as `grantee`; the grantee's running spend advances only
+  // when the call succeeds.
+  async asGrantee<A, T>(grantee: GrantSigning<A>, call: GrantCall, run: (auth: A) => Promise<T>): Promise<T> {
+    const result = await run(await this.authoriseGrant(grantee, call));
+    grantee.spent += call.amount;
     return result;
   }
 

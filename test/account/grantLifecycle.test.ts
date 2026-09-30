@@ -19,9 +19,9 @@ import {
 } from '../../src/index.ts';
 import { Account } from './AccountSimulator.ts';
 import { K256Device } from './devices.ts';
+import { AGENT_CLIENT_ID } from './fixtures.ts';
 import { grantIdFor, issueArguments, issueCall, readOnlyScope, spendScope } from './grants.ts';
 
-const AGENT = 'mais:agent-7';
 
 const issue = (account: Account, grantId: Bytes32, scope: GrantScope) =>
   account.asDevice(account.bootDevice, issueCall(grantId, scope), (auth) =>
@@ -40,7 +40,7 @@ describe('issue_grant on the JubJub device arm', () => {
 
   beforeEach(async () => {
     account = await Account.active();
-    grantId = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT);
+    grantId = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT_CLIENT_ID);
   });
 
   it('writes the whole record from ledger state and the signed plaintext scope', async () => {
@@ -126,7 +126,7 @@ describe('revoke_grant and revoke_all_grants', () => {
 
   beforeEach(async () => {
     account = await Account.active();
-    grantId = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT);
+    grantId = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT_CLIENT_ID);
     await issue(account, grantId, spendScope());
   });
 
@@ -148,7 +148,7 @@ describe('revoke_grant and revoke_all_grants', () => {
   });
 
   it('revoke_all_grants bumps the generation and clears the register', async () => {
-    const other = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT, 1);
+    const other = grantIdFor(account.self, { arm: 'v1', pk: v1PublicKey(v1SecretKey()) }, AGENT_CLIENT_ID, 1);
     await issue(account, other, spendScope());
     await revokeAll(account);
     const state = await account.state();
@@ -158,7 +158,7 @@ describe('revoke_grant and revoke_all_grants', () => {
 
   it('two slots of one key are two records, and revoking one leaves the other', async () => {
     const key = { arm: 'v1', pk: v1PublicKey(v1SecretKey()) } as const;
-    const [slot0, slot1] = [grantIdFor(account.self, key, AGENT, 0), grantIdFor(account.self, key, AGENT, 1)];
+    const [slot0, slot1] = [grantIdFor(account.self, key, AGENT_CLIENT_ID, 0), grantIdFor(account.self, key, AGENT_CLIENT_ID, 1)];
     await issue(account, slot0, spendScope());
     await issue(account, slot1, spendScope());
     await revoke(account, slot0);
@@ -173,7 +173,7 @@ describe('the lifecycle on the k1 device arm', () => {
     const account = await Account.bornOn(new K256Device());
     await account.activate();
     const device = account.bootDevice;
-    const grantId = grantIdFor(account.self, { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 }, AGENT);
+    const grantId = grantIdFor(account.self, { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 }, AGENT_CLIENT_ID);
     const scope = spendScope();
     await account.asDevice(device, issueCall(grantId, scope), (auth) => account.circuits.issue_grant_with_k256(...issueArguments(grantId, scope), ...auth));
     assert.equal((await account.state()).grants.lookup(grantId).active, true);
@@ -186,7 +186,7 @@ describe('the lifecycle on the k1 device arm', () => {
   it('a k1 signature over a different scope does not issue', async () => {
     const account = await Account.bornOn(new K256Device());
     await account.activate();
-    const grantId = grantIdFor(account.self, { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 }, AGENT);
+    const grantId = grantIdFor(account.self, { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 }, AGENT_CLIENT_ID);
     const signed = spendScope();
     const auth = await account.authorise(account.bootDevice, issueCall(grantId, signed));
     await assert.rejects(account.circuits.issue_grant_with_k256(...issueArguments(grantId, { ...signed, cap: 900n }), ...auth), /invalid signature/);

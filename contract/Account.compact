@@ -331,6 +331,14 @@ export pure circuit derive_grant_id_with_k256(
   self: ContractAddress, pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>
 ): Bytes<32> {
   const [x, y] = k1_coordinates(pk);
+  return grant_id_of_k256_coordinates(self, x, y, envelope, origin_hash, slot);
+}
+
+// The k1 identity over coordinates already extracted, so a twin decodes its
+// key once.
+pure circuit grant_id_of_k256_coordinates(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>
+): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<8>, Bytes<32>, Uint<8>]>(
     [pad(32, "midnight:account:grant:id:k1:v1"), self, x, y, envelope, origin_hash, slot]);
 }
@@ -672,6 +680,121 @@ circuit revoke_grant_body(grant_id: Bytes<32>): [] {
 circuit revoke_all_grants_body(): [] {
   grant_generation = (grant_generation + 1) as Uint<32>;
   grants.resetToDefault();
+}
+
+// ── The grant seam (grants draft section 6.2), shared by the six twins ──────
+//
+// A grant twin authorises through a grant record instead of a device entry.
+// Steps 1 and 6 are per grantee arm; steps 2 to 5 and 7 are here. Every
+// predicate is asserted before the custody chip runs (GR-7), and a grant twin
+// never reads or writes `auth_nonce`, a device entry or `enc_key` (GR-12).
+
+// The openings the grantee holds for its record's commitments, as one value.
+// The exported twins take each as its own argument, in section 6.1's order.
+struct GrantOpening {
+  scope_salt: Bytes<32>;
+  recipient_kind: Uint<8>;
+  pinned_recipient: Bytes<32>;
+  max_coin_value: Uint<128>;
+  spent_prev: Uint<128>;
+}
+
+// The recipient kinds of section 4.2 that the three twins pay.
+pure circuit recipient_kind_user_address(): Uint<8> { return 1; }
+pure circuit recipient_kind_zswap_coin_public_key(): Uint<8> { return 2; }
+pure circuit recipient_kind_contract_address(): Uint<8> { return 3; }
+
+// Steps 2 and 3: the record `id` names, if it is live. A lookup is dominated
+// by its membership assert, never combined with it.
+circuit live_grant(id: Bytes<32>): GrantRecord {
+  assert(grants.member(id), "unknown grant");
+  const g = grants.lookup(id);
+  assert(g.active, "grant not live");
+  assert(g.epoch == device_epoch, "stale epoch");
+  assert(g.gen == grant_generation, "stale generation");
+  // A never-expiring record records no time read at all.
+  if (g.scope.expires_at != 0) {
+    assert(blockTimeLt(g.scope.expires_at), "grant expired");
+  }
+  return g;
+}
+
+// Step 5, over the value the custody chip will consume: `color` is the coin's
+// own on the shielded twins. Returns the new cumulative spend. The widened
+// sum is tested against `cap` before it is narrowed, so a wrap attempt fails
+// the cap and never the cast.
+circuit check_spend_scope(
+  g: GrantRecord, o: GrantOpening, color: Bytes<32>, amount: Uint<128>, twin_kind: Uint<8>, recipient: Bytes<32>
+): Uint<128> {
+  assert(derive_grant_object_commit(o.scope_salt, color, o.recipient_kind, o.pinned_recipient, o.max_coin_value) == g.scope.object_commit,
+         "object opening does not match");
+  assert(amount <= g.scope.per_call_cap, "over the per-call cap");
+  assert(derive_grant_spent_commit(o.scope_salt, o.spent_prev) == g.spent_commit, "spent opening does not match");
+  const wide = o.spent_prev + amount;
+  assert(wide <= g.scope.cap, "over the cap");
+  assert(o.recipient_kind == 0 || (o.recipient_kind == twin_kind && o.pinned_recipient == recipient), "recipient not granted");
+  return wide as Uint<128>;
+}
+
+// The shielded twins' further predicates: the coin actually consumed stays
+// within `max_coin_value`, and the change is sealed to the current `enc_key`,
+// so a rotation between signing and inclusion aborts rather than orphaning
+// the change.
+circuit check_shielded_scope(coin: QualifiedShieldedCoinInfo, o: GrantOpening, enc_pk: Bytes<32>): [] {
+  assert(coin.value <= o.max_coin_value, "coin above max_coin_value");
+  assert(enc_pk == enc_key, "stale enc_pk");
+}
+
+// Step 7: the record advances its nonce and re-commits its spend, spelled
+// out in full; then `round`.
+circuit settle_grant(id: Bytes<32>, g: GrantRecord, o: GrantOpening, new_spent: Uint<128>): [] {
+  grants.insert(id, GrantRecord {
+    epoch: g.epoch,
+    gen: g.gen,
+    issued_at: g.issued_at,
+    nonce: (g.nonce + 1) as Uint<64>,
+    spent_commit: disclose(derive_grant_spent_commit(o.scope_salt, new_spent)),
+    window_start: g.window_start,
+    window_spent: g.window_spent,
+    active: g.active,
+    scope: g.scope
+  });
+  advance_round();
+}
+
+// After the shielded chip: the change entry goes to the inbox exactly when the
+// send produced change. The seam never checks it against the change coin;
+// sealing it rightly is the grantee's obligation (section 6.5).
+circuit append_change(result: ShieldedSendResult, change_entry: Bytes<192>): [] {
+  if (disclose(result.change.is_some)) {
+    append_inbox_entry(disclose(change_entry));
+  }
+}
+
+// Step 1 on the JubJub arm: [8]pk != O refuses the identity and the whole
+// 8-torsion (section 3.3). The runtime traps on the other small-order points
+// before this assert; the identity reaches it.
+circuit assert_grantee_key_with_jubjub(pk: JubjubPoint): [] {
+  assert(ecMul(pk, 8 as JubjubScalar) != ecMulGenerator(0 as JubjubScalar), "grantee key of small order");
+}
+
+// Step 6 on the JubJub arm.
+circuit verify_grant_with_jubjub(pk: JubjubPoint, h: Bytes<32>, sig_r: JubjubPoint, sig_s: Field): [] {
+  assert(ecMulGenerator(sig_s as JubjubScalar) == ecAdd(sig_r, ecMul(pk, (h as Field) as JubjubScalar)), "invalid grant signature");
+}
+
+// Steps 1 and 2 on the k1 arm: envelope 0 only (section 3.2's read-only rule
+// for envelope-1 keys, enforced here), then the point at infinity refused,
+// then the identity. Returns the id and the key's coordinates.
+circuit grant_id_with_k256(pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>): [Bytes<32>, Bytes<32>, Bytes<32>] {
+  assert(envelope == 0, "envelope-1 grantees are read-only");
+  const [x, y] = k1_coordinates(pk);
+  return [disclose(grant_id_of_k256_coordinates(kernel.self(), x, y, envelope, origin_hash, slot)), x, y];
+}
+
+// Step 6 on the k1 arm: ECDSA over the envelope digest, both forms of `s`.
+circuit verify_grant_with_k256(pk: Secp256k1Point, envelope: Uint<8>, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+  assert(secp256k1EcdsaVerify(envelope_digest(envelope, h), sig, pk), "invalid grant signature");
 }
 
 // ── Permissionless (MIP-0012 sections 5 and 6.2; MIP-0013 AUTH-8) ────────────
@@ -1057,4 +1180,136 @@ export circuit revoke_all_grants_with_k256(
   const [x, y] = k1_coordinates(pk);
   authorise_with_k256(pk, x, y, use_counter, challenge_revoke_all_grants_with_k256(kernel.self(), x, y, auth_nonce), sig);
   revoke_all_grants_body();
+}
+
+// ── Grant twins on the JubJub grantee arm (grants draft section 6.1) ─────────
+//
+// Grant authorisation: pk, origin_hash, slot, scope_salt, recipient_kind,
+// pinned_recipient, max_coin_value, spent_prev, sig_r, sig_s, grind_nonce.
+// It is witness data and is never disclosed.
+
+export circuit withdraw_unshielded_with_grant_jubjub(
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  pk: JubjubPoint, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>,
+  sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  assert_grantee_key_with_jubjub(pk);
+  const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_unshielded, "operation not granted");
+  const new_spent = check_spend_scope(g, o, color, amount, recipient_kind_user_address(), recipient.bytes);
+  verify_grant_with_jubjub(pk,
+    challenge_withdraw_unshielded_with_grant_jubjub(kernel.self(), sig_r, pk, id, g.issued_at, color, amount, recipient.bytes, g.nonce, grind_nonce),
+    sig_r, sig_s);
+  settle_grant(id, g, o, new_spent);
+  release_unshielded(disclose(color), disclose(amount), disclose(recipient));
+}
+
+export circuit withdraw_shielded_with_grant_jubjub(
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  pk: JubjubPoint, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>,
+  sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): Maybe<ShieldedCoinInfo> {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  assert_grantee_key_with_jubjub(pk);
+  const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_shielded, "operation not granted");
+  const coin = held_coin(color);
+  const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_zswap_coin_public_key(), recipient.bytes);
+  check_shielded_scope(coin, o, enc_pk);
+  verify_grant_with_jubjub(pk,
+    challenge_withdraw_shielded_with_grant_jubjub(kernel.self(), sig_r, pk, id, g.issued_at, recipient.bytes, color, amount, change_entry, enc_pk, coin, g.nonce, grind_nonce),
+    sig_r, sig_s);
+  settle_grant(id, g, o, new_spent);
+  const result = release_shielded(coin, color, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  append_change(result, change_entry);
+  return disclose(result.change);
+}
+
+export circuit withdraw_shielded_to_contract_with_grant_jubjub(
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  pk: JubjubPoint, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>,
+  sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  assert_grantee_key_with_jubjub(pk);
+  const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_shielded_to_contract, "operation not granted");
+  const coin = held_coin(color);
+  const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_contract_address(), recipient.bytes);
+  check_shielded_scope(coin, o, enc_pk);
+  verify_grant_with_jubjub(pk,
+    challenge_withdraw_shielded_to_contract_with_grant_jubjub(kernel.self(), sig_r, pk, id, g.issued_at, recipient.bytes, color, amount, change_entry, enc_pk, coin, g.nonce, grind_nonce),
+    sig_r, sig_s);
+  settle_grant(id, g, o, new_spent);
+  const result = release_shielded(coin, color, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  append_change(result, change_entry);
+  return disclose([result.sent, result.change]);
+}
+
+// ── Grant twins on the k1 grantee arm (grants draft section 6.1) ─────────────
+//
+// Grant authorisation: pk, envelope, origin_hash, slot, scope_salt,
+// recipient_kind, pinned_recipient, max_coin_value, spent_prev, sig.
+
+export circuit withdraw_unshielded_with_grant_k256(
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, sig: Secp256k1EcdsaSignature
+): [] {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_unshielded, "operation not granted");
+  const new_spent = check_spend_scope(g, o, color, amount, recipient_kind_user_address(), recipient.bytes);
+  verify_grant_with_k256(pk, envelope,
+    challenge_withdraw_unshielded_with_grant_k256(kernel.self(), x, y, id, g.issued_at, color, amount, recipient.bytes, g.nonce), sig);
+  settle_grant(id, g, o, new_spent);
+  release_unshielded(disclose(color), disclose(amount), disclose(recipient));
+}
+
+export circuit withdraw_shielded_with_grant_k256(
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, sig: Secp256k1EcdsaSignature
+): Maybe<ShieldedCoinInfo> {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_shielded, "operation not granted");
+  const coin = held_coin(color);
+  const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_zswap_coin_public_key(), recipient.bytes);
+  check_shielded_scope(coin, o, enc_pk);
+  verify_grant_with_k256(pk, envelope,
+    challenge_withdraw_shielded_with_grant_k256(kernel.self(), x, y, id, g.issued_at, recipient.bytes, color, amount, change_entry, enc_pk, coin, g.nonce), sig);
+  settle_grant(id, g, o, new_spent);
+  const result = release_shielded(coin, color, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  append_change(result, change_entry);
+  return disclose(result.change);
+}
+
+export circuit withdraw_shielded_to_contract_with_grant_k256(
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>, scope_salt: Bytes<32>, recipient_kind: Uint<8>,
+  pinned_recipient: Bytes<32>, max_coin_value: Uint<128>, spent_prev: Uint<128>, sig: Secp256k1EcdsaSignature
+): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
+  const o = GrantOpening { scope_salt: scope_salt, recipient_kind: recipient_kind, pinned_recipient: pinned_recipient, max_coin_value: max_coin_value, spent_prev: spent_prev };
+  const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
+  const g = live_grant(id);
+  assert(g.scope.op_withdraw_shielded_to_contract, "operation not granted");
+  const coin = held_coin(color);
+  const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_contract_address(), recipient.bytes);
+  check_shielded_scope(coin, o, enc_pk);
+  verify_grant_with_k256(pk, envelope,
+    challenge_withdraw_shielded_to_contract_with_grant_k256(kernel.self(), x, y, id, g.issued_at, recipient.bytes, color, amount, change_entry, enc_pk, coin, g.nonce), sig);
+  settle_grant(id, g, o, new_spent);
+  const result = release_shielded(coin, color, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  append_change(result, change_entry);
+  return disclose([result.sent, result.change]);
 }
