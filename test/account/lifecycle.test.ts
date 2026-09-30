@@ -3,7 +3,9 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { toRuntimePoint, Account, JubjubDevice } from './AccountSimulator.ts';
+import { Account } from './AccountSimulator.ts';
+import { JubjubDevice } from './devices.ts';
+import { toRuntimePoint } from './runtime.ts';
 
 describe('deploy and activation', () => {
   it('deploys dormant: spec_version 2, no devices, the boot commitment stored', async () => {

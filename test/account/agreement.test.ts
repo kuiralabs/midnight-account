@@ -15,13 +15,13 @@ import {
   hexOf,
   k1PublicKey,
   k1SecretKey,
-  pointElement,
+  pointCoordinates,
   sha256,
   v1PublicKey,
   v1SecretKey,
-} from '../../src/grants/index.ts';
+} from '../../src/index.ts';
 import { pureCircuits } from '../../contract/managed/Account/contract/index.js';
-import { toRuntimeCoin, toRuntimePoint } from './AccountSimulator.ts';
+import { toRuntimeCoin, toRuntimePoint } from './runtime.ts';
 
 const bytes = (n: number): Uint8Array => new Uint8Array(randomBytes(n));
 const uint = (bits: number): bigint => BigInt(`0x${hexOf(bytes(bits / 8))}`);
@@ -90,8 +90,7 @@ describe('compiled derivations equal the recipes (JubJub device arm)', () => {
 
 describe('compiled derivations equal the recipes (k1 device arm)', () => {
   const k1pk = k1PublicKey(k1SecretKey());
-  const element = pointElement(k1pk);
-  const [x, y] = [element.subarray(0, 32), element.subarray(32)];
+  const [x, y] = pointCoordinates(k1pk);
   const k1Recipe = (call: DeviceCall): string => hexOf(sha256(deviceChallengePreimage(self, { arm: 'k1', pk: k1pk }, call, authNonce)));
 
   it('device entry', () => {

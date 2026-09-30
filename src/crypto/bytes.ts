@@ -5,6 +5,20 @@
 
 import { createHash } from 'node:crypto';
 
+// A 32-byte value: a hash, a coordinate, a key, an address.
+export type Bytes32 = Uint8Array;
+
+export const BYTES32 = 32;
+
+// `bytes` unchanged when it is `width` bytes long; a wrong width is an error,
+// named after the element it was meant to be.
+export const fixedWidth = (width: number, bytes: Uint8Array, name: string): Uint8Array => {
+  if (bytes.length !== width) throw new Error(`${name} must be ${width} bytes, got ${bytes.length}`);
+  return bytes;
+};
+
+export const bytes32 = (bytes: Uint8Array, name: string): Bytes32 => fixedWidth(BYTES32, bytes, name);
+
 export const sha256 = (data: Uint8Array): Uint8Array => new Uint8Array(createHash('sha256').update(data).digest());
 
 export const concat = (...parts: readonly Uint8Array[]): Uint8Array => {
@@ -59,6 +73,7 @@ export const littleEndianBytes = (value: bigint, width: number): Uint8Array => {
 export const littleEndian = (bytes: Uint8Array): bigint => bytes.reduceRight((acc, byte) => (acc << 8n) | BigInt(byte), 0n);
 
 export const u8 = (value: number): Uint8Array => littleEndianBytes(BigInt(value), 1);
+export const u32 = (value: bigint): Uint8Array => littleEndianBytes(value, 4);
 export const u64 = (value: bigint): Uint8Array => littleEndianBytes(value, 8);
 export const u128 = (value: bigint): Uint8Array => littleEndianBytes(value, 16);
 

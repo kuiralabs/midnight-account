@@ -10,15 +10,15 @@ import {
   hexOf,
   isOnJubjub,
   jubjubAdd,
-  jubjubGenerator,
+  JUBJUB_GENERATOR,
   keyRefusal,
   littleEndianBytes,
   pointElement,
   pointFromWire,
-} from '../src/grants/index.ts';
+} from '../src/index.ts';
+import { ORDER_TWO } from './curvePoints.ts';
 import { fixtureKeyHex } from './vectorCases.ts';
 
-const ORDER_TWO = { x: 0n, y: FIELD_MODULUS.v1 - 1n };
 const k1Key = fixtureKeyHex('k1');
 const v1Key = fixtureKeyHex('v1');
 
@@ -33,11 +33,11 @@ describe('v1 key guard: [8]P != O and no more', () => {
   });
 
   it('accepts the generator', () => {
-    assert.equal(keyRefusal({ arm: 'v1', pk: jubjubGenerator }), undefined);
+    assert.equal(keyRefusal({ arm: 'v1', pk: JUBJUB_GENERATOR }), undefined);
   });
 
   it('accepts a point outside the prime-order subgroup whose [8]-multiple is not O, as the text specifies', () => {
-    const mixed = jubjubAdd(jubjubGenerator, ORDER_TWO);
+    const mixed = jubjubAdd(JUBJUB_GENERATOR, ORDER_TWO);
     assert.ok(isOnJubjub(mixed));
     assert.equal(keyRefusal({ arm: 'v1', pk: mixed }), undefined);
   });
@@ -55,7 +55,7 @@ describe('k1 key guard', () => {
 
 describe('wire coordinates', () => {
   it("the fixtures' v1 key of sk = 1 is the generator", () => {
-    assert.deepEqual(pointFromWire('v1', v1Key), jubjubGenerator);
+    assert.deepEqual(pointFromWire('v1', v1Key), JUBJUB_GENERATOR);
   });
 
   it('round-trips a key through its preimage element', () => {

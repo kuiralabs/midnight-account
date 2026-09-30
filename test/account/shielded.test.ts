@@ -5,13 +5,11 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { beforeEach, describe, it } from 'node:test';
-import type { DeviceCall, HeldCoin } from '../../src/grants/index.ts';
+import type { DeviceCall, HeldCoin } from '../../src/index.ts';
 import { Account, V1_MISMATCH } from './AccountSimulator.ts';
+import { BOB, COLOR, SHOP, inboxEntry } from './fixtures.ts';
 
-const COLOR = new Uint8Array(32).fill(0x33);
-const BOB = { bytes: new Uint8Array(32).fill(0xb0) };
-const SHOP = { bytes: new Uint8Array(32).fill(0x5e) };
-const ENTRY = new Uint8Array(192).fill(0xee);
+const ENTRY = inboxEntry(0xee);
 
 const held = (value: bigint, mtIndex = 17n): HeldCoin => ({ nonce: new Uint8Array(randomBytes(32)), color: COLOR, value, mtIndex });
 
@@ -19,8 +17,7 @@ describe('shielded custody on the JubJub device arm', () => {
   let account: Account;
 
   beforeEach(async () => {
-    account = await Account.deploy();
-    await account.activate();
+    account = await Account.active();
   });
 
   it('a deposit claims the coin and appends its inbox entry, permissionless', async () => {

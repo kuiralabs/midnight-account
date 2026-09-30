@@ -2,13 +2,15 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { INVALID_REQUEST, InvalidClientId, isNormalisedClientId, originHash } from '../src/grants/index.ts';
+import { INVALID_REQUEST, InvalidClientId, isNormalisedClientId, originHash } from '../src/index.ts';
 
 describe('client_id normalisation', () => {
   const accepted = [
     'https://bank.example',
     'https://bank.example:8443',
     'http://localhost:3000',
+    'http://127.0.0.1:8080',
+    'http://[::1]:5173',
     'https://xn--bnk-qla.example',
     'rdns:com.example.agent',
     'mais:agent-7.v1',
@@ -33,6 +35,15 @@ describe('client_id normalisation', () => {
     ['a self label over 64 bytes', `self:${'a'.repeat(65)}`],
     ['an empty self label', 'self:'],
     ['no production at all', 'bank.example'],
+    ['a websocket origin', 'wss://bank.example'],
+    ['a host character DNS forbids', 'https://a"b.example'],
+    ['a wildcard host', 'https://*.example'],
+    ['an empty host label', 'https://a..b'],
+    ['a trailing dot', 'https://bank.example.'],
+    ['a label starting with a hyphen', 'https://-a.example'],
+    ['a host label over 63 bytes', `https://${'a'.repeat(64)}.example`],
+    ['a reverse-DNS label that is only a hyphen', 'rdns:-'],
+    ['a reverse-DNS label ending with a hyphen', 'rdns:com.bad-'],
   ] as const;
   for (const [what, clientId] of refused) {
     it(`refuses ${what}`, () => assert.equal(isNormalisedClientId(clientId), false));

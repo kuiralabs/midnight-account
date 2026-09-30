@@ -66,20 +66,165 @@ export pure circuit boot_commitment_with_jubjub(salt: Bytes<32>, pk: JubjubPoint
   return persistentHash<[Bytes<32>, Bytes<32>, JubjubPoint]>([pad(32, "midnight:account:boot:v1"), salt, pk]);
 }
 
-// MIP-0013 section 5.1: a per-circuit tag, the persistent hash of the ASCII
-// tag zero-padded to 64 bytes.
-pure circuit dst(tag: Bytes<64>): Bytes<32> {
-  return persistentHash<[Bytes<64>]>([tag]);
+// MIP-0013 section 5.1: each gated circuit's tag is the persistent hash of
+// its ASCII tag zero-padded to 64 bytes. The compiler does not fold a hash of
+// a constant, which costs about 3,700 rows per circuit, so the values are
+// precomputed; each carries its tag, and a test regenerates the block.
+
+// ── BEGIN generated domain tags (scripts/domainTags.ts) ──
+
+// "midnight:account:auth:k1:v1:withdraw_unshielded"
+pure circuit dst_auth_k1_withdraw_unshielded(): Bytes<32> {
+  return [51, 16, 222, 175, 64, 121, 241, 135, 184, 182, 153, 58, 21, 98, 167, 58, 181, 24, 151, 19, 180, 95, 38, 57, 95, 109, 61, 105, 232, 95, 27, 44] as Bytes<32>;
 }
+
+// "midnight:account:auth:k1:v1:withdraw_shielded"
+pure circuit dst_auth_k1_withdraw_shielded(): Bytes<32> {
+  return [184, 140, 113, 19, 174, 222, 104, 4, 215, 121, 47, 59, 184, 151, 70, 9, 193, 41, 220, 77, 179, 44, 143, 42, 114, 244, 232, 66, 20, 147, 218, 253] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:withdraw_shielded_to_contract"
+pure circuit dst_auth_k1_withdraw_shielded_to_contract(): Bytes<32> {
+  return [142, 147, 181, 169, 138, 26, 82, 50, 4, 48, 239, 54, 195, 129, 252, 160, 205, 112, 174, 67, 98, 95, 83, 130, 186, 212, 3, 55, 202, 104, 41, 208] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:add_device"
+pure circuit dst_auth_k1_add_device(): Bytes<32> {
+  return [101, 113, 85, 201, 139, 120, 68, 103, 221, 201, 58, 200, 11, 20, 167, 5, 84, 94, 149, 120, 96, 196, 154, 247, 115, 135, 163, 246, 175, 97, 7, 132] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:remove_device"
+pure circuit dst_auth_k1_remove_device(): Bytes<32> {
+  return [20, 216, 162, 249, 104, 203, 76, 200, 26, 104, 102, 71, 114, 178, 219, 215, 201, 188, 1, 144, 165, 34, 133, 200, 219, 86, 146, 182, 144, 52, 146, 123] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:rotate_enc_key"
+pure circuit dst_auth_k1_rotate_enc_key(): Bytes<32> {
+  return [170, 203, 252, 251, 129, 232, 204, 194, 110, 83, 33, 128, 37, 243, 48, 151, 46, 137, 16, 219, 153, 218, 207, 196, 160, 171, 192, 237, 163, 104, 104, 104] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:append_inbox"
+pure circuit dst_auth_k1_append_inbox(): Bytes<32> {
+  return [0, 123, 0, 101, 147, 237, 231, 25, 118, 20, 5, 218, 40, 143, 84, 42, 128, 52, 12, 146, 3, 105, 131, 97, 29, 81, 231, 74, 139, 214, 100, 126] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:issue_grant"
+pure circuit dst_auth_k1_issue_grant(): Bytes<32> {
+  return [162, 205, 77, 16, 157, 22, 61, 15, 223, 163, 2, 66, 152, 158, 83, 34, 59, 75, 129, 58, 184, 20, 237, 89, 157, 179, 82, 199, 139, 57, 37, 68] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:revoke_grant"
+pure circuit dst_auth_k1_revoke_grant(): Bytes<32> {
+  return [99, 157, 246, 152, 230, 52, 230, 202, 36, 167, 109, 124, 45, 96, 43, 112, 21, 96, 34, 67, 57, 193, 157, 121, 198, 176, 43, 186, 165, 233, 178, 69] as Bytes<32>;
+}
+
+// "midnight:account:auth:k1:v1:revoke_all_grants"
+pure circuit dst_auth_k1_revoke_all_grants(): Bytes<32> {
+  return [73, 120, 18, 22, 249, 94, 26, 200, 110, 223, 164, 233, 187, 236, 151, 178, 172, 186, 140, 255, 107, 120, 238, 75, 252, 29, 175, 255, 89, 142, 140, 209] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:k1:v1:withdraw_unshielded"
+pure circuit dst_grant_k1_withdraw_unshielded(): Bytes<32> {
+  return [138, 17, 21, 87, 202, 132, 30, 161, 215, 242, 250, 145, 88, 126, 67, 239, 188, 83, 157, 81, 213, 86, 70, 199, 244, 160, 236, 233, 219, 38, 239, 104] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:k1:v1:withdraw_shielded"
+pure circuit dst_grant_k1_withdraw_shielded(): Bytes<32> {
+  return [199, 42, 119, 187, 18, 53, 62, 102, 32, 202, 133, 79, 105, 42, 187, 248, 82, 33, 142, 18, 224, 88, 229, 191, 144, 5, 84, 168, 51, 132, 33, 86] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:k1:v1:withdraw_shielded_to_contract"
+pure circuit dst_grant_k1_withdraw_shielded_to_contract(): Bytes<32> {
+  return [87, 46, 249, 164, 76, 253, 74, 85, 248, 82, 177, 46, 231, 131, 77, 130, 161, 242, 224, 13, 121, 142, 20, 142, 217, 232, 6, 175, 174, 222, 183, 244] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:withdraw_unshielded"
+pure circuit dst_auth_v1_withdraw_unshielded(): Bytes<32> {
+  return [29, 191, 63, 154, 207, 201, 176, 11, 14, 114, 254, 232, 247, 55, 24, 82, 48, 150, 28, 43, 121, 58, 10, 166, 112, 244, 149, 201, 91, 187, 182, 176] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:withdraw_shielded"
+pure circuit dst_auth_v1_withdraw_shielded(): Bytes<32> {
+  return [63, 234, 196, 128, 114, 132, 241, 59, 35, 30, 151, 241, 138, 133, 116, 46, 133, 134, 53, 235, 40, 228, 219, 3, 146, 162, 90, 108, 176, 143, 127, 198] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:withdraw_shielded_to_contract"
+pure circuit dst_auth_v1_withdraw_shielded_to_contract(): Bytes<32> {
+  return [78, 228, 144, 80, 86, 229, 230, 57, 174, 205, 98, 244, 53, 247, 225, 199, 23, 21, 17, 118, 246, 101, 179, 20, 141, 245, 94, 53, 78, 175, 151, 19] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:add_device"
+pure circuit dst_auth_v1_add_device(): Bytes<32> {
+  return [107, 226, 87, 138, 10, 127, 73, 109, 171, 202, 223, 228, 198, 99, 109, 87, 89, 116, 240, 222, 189, 247, 41, 194, 81, 129, 55, 192, 152, 194, 101, 40] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:remove_device"
+pure circuit dst_auth_v1_remove_device(): Bytes<32> {
+  return [219, 76, 188, 205, 100, 191, 92, 80, 219, 243, 195, 152, 32, 114, 87, 113, 156, 21, 183, 164, 78, 225, 155, 218, 192, 2, 255, 82, 211, 2, 121, 55] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:rotate_enc_key"
+pure circuit dst_auth_v1_rotate_enc_key(): Bytes<32> {
+  return [42, 22, 228, 244, 175, 120, 252, 43, 189, 156, 183, 70, 4, 235, 36, 119, 27, 142, 20, 161, 123, 182, 60, 75, 133, 120, 36, 113, 236, 5, 184, 229] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:append_inbox"
+pure circuit dst_auth_v1_append_inbox(): Bytes<32> {
+  return [55, 109, 21, 130, 157, 99, 1, 98, 239, 67, 57, 255, 69, 58, 103, 93, 114, 204, 105, 97, 7, 245, 203, 148, 99, 196, 125, 220, 9, 43, 184, 169] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:issue_grant"
+pure circuit dst_auth_v1_issue_grant(): Bytes<32> {
+  return [24, 242, 213, 95, 157, 63, 24, 47, 12, 70, 175, 27, 252, 188, 149, 62, 220, 127, 53, 135, 95, 224, 71, 66, 215, 229, 59, 117, 140, 104, 244, 4] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:revoke_grant"
+pure circuit dst_auth_v1_revoke_grant(): Bytes<32> {
+  return [192, 172, 223, 197, 168, 54, 114, 24, 172, 240, 186, 43, 189, 249, 167, 90, 234, 140, 222, 193, 192, 16, 113, 19, 66, 49, 48, 134, 230, 187, 131, 213] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:revoke_all_grants"
+pure circuit dst_auth_v1_revoke_all_grants(): Bytes<32> {
+  return [119, 8, 112, 156, 23, 105, 227, 28, 221, 74, 152, 190, 24, 212, 37, 94, 29, 154, 97, 211, 14, 248, 232, 210, 122, 103, 9, 136, 241, 3, 23, 52] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:v1:withdraw_unshielded"
+pure circuit dst_grant_v1_withdraw_unshielded(): Bytes<32> {
+  return [91, 118, 148, 232, 195, 191, 246, 183, 2, 62, 182, 8, 10, 45, 213, 155, 136, 192, 237, 153, 157, 197, 87, 5, 244, 31, 253, 90, 24, 63, 210, 106] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:v1:withdraw_shielded"
+pure circuit dst_grant_v1_withdraw_shielded(): Bytes<32> {
+  return [73, 100, 103, 222, 129, 141, 222, 78, 207, 69, 163, 238, 151, 114, 125, 227, 147, 59, 28, 226, 33, 146, 121, 170, 64, 253, 111, 135, 50, 202, 84, 80] as Bytes<32>;
+}
+
+// "midnight:account:grant:auth:v1:withdraw_shielded_to_contract"
+pure circuit dst_grant_v1_withdraw_shielded_to_contract(): Bytes<32> {
+  return [0, 170, 95, 164, 203, 132, 209, 247, 161, 186, 129, 18, 180, 152, 246, 180, 192, 156, 29, 250, 131, 187, 201, 146, 175, 22, 239, 60, 9, 247, 235, 247] as Bytes<32>;
+}
+
+// ── END generated domain tags ──
 
 // MIP-0013 section 4, step 1: consume the acting device's entry and record
 // its successor. An unregistered key, a stale epoch and a wrong counter all
-// fail here identically.
-circuit consume_device_with_jubjub(pk: JubjubPoint, use_counter: Uint<64>): [] {
-  const entry = disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, use_counter));
-  assert(devices.member(entry), "unknown device");
-  devices.remove(entry);
-  devices.insert(disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, (use_counter + 1) as Uint<64>)));
+// fail here identically. A successor already in the set means two chains of
+// one key would merge, leaving `device_count` above the number of live
+// chains and the last-device rule (AUTH-5) one short; it is refused.
+circuit roll_device_entry(current: Bytes<32>, successor: Bytes<32>): [] {
+  assert(devices.member(current), "unknown device");
+  devices.remove(current);
+  assert(!devices.member(successor), "device entry already present");
+  devices.insert(successor);
+}
+
+// MIP-0013 section 4 in order, for a challenge `h` computed over the call
+// with the pre-increment `auth_nonce`: consume, verify, advance.
+circuit authorise_with_jubjub(pk: JubjubPoint, use_counter: Uint<64>, h: Bytes<32>, sig_r: JubjubPoint, sig_s: Field): [] {
+  roll_device_entry(
+    disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, use_counter)),
+    disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, (use_counter + 1) as Uint<64>)));
+  verify_with_jubjub(pk, h, sig_r, sig_s);
+  advance_auth();
 }
 
 // MIP-0013 section 4, step 3, over the challenge `h` of step 2.
@@ -102,11 +247,18 @@ circuit advance_auth(): [] {
 // is refused first; (0, 0) with the flag cleared is the other encoding of the
 // point at infinity (grants draft section 3.3).
 
-circuit k1_coordinates(pk: Secp256k1Point): [Bytes<32>, Bytes<32>] {
+pure circuit assert_not_infinity(x: Bytes<32>, y: Bytes<32>): [] {
+  assert(x != default<Bytes<32>> || y != default<Bytes<32>>, "key is the point at infinity");
+}
+
+// The identity check is load-bearing: in circuit, an identity-flagged point
+// may carry any coordinates, including a registered key's, and ECDSA against
+// the identity verifies without a secret.
+pure circuit k1_coordinates(pk: Secp256k1Point): [Bytes<32>, Bytes<32>] {
   assert(pk != default<Secp256k1Point>, "key is the point at infinity");
   const x = secp256k1PointX(pk) as Bytes<32>;
   const y = secp256k1PointY(pk) as Bytes<32>;
-  assert(x != default<Bytes<32>> || y != default<Bytes<32>>, "key is the point at infinity");
+  assert_not_infinity(x, y);
   return [x, y];
 }
 
@@ -119,18 +271,21 @@ export pure circuit boot_commitment_with_k256(salt: Bytes<32>, x: Bytes<32>, y: 
   return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:boot:k1:v1"), salt, x, y]);
 }
 
-circuit consume_device_with_k256(x: Bytes<32>, y: Bytes<32>, use_counter: Uint<64>): [] {
-  const entry = disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, use_counter));
-  assert(devices.member(entry), "unknown device");
-  devices.remove(entry);
-  devices.insert(disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, (use_counter + 1) as Uint<64>)));
-}
 
 // Schemes draft 2.2 and 4.2: ECDSA verification interprets the 32-byte
 // challenge itself as the digest; `secp256k1EcdsaVerify` takes it pre-hashed
 // and accepts both forms of `s`.
 circuit verify_with_k256(pk: Secp256k1Point, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
   assert(secp256k1EcdsaVerify(h, sig, pk), "invalid signature");
+}
+
+// The same gate on the k1 arm, over the key's coordinates.
+circuit authorise_with_k256(pk: Secp256k1Point, x: Bytes<32>, y: Bytes<32>, use_counter: Uint<64>, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+  roll_device_entry(
+    disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, use_counter)),
+    disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, (use_counter + 1) as Uint<64>)));
+  verify_with_k256(pk, h, sig);
+  advance_auth();
 }
 
 // ── Scoped grants: identity and commitments (grants draft 3.1, 4.3 to 4.5) ───
@@ -142,8 +297,9 @@ circuit verify_with_k256(pk: Secp256k1Point, h: Bytes<32>, sig: Secp256k1EcdsaSi
 export pure circuit derive_grant_id_with_k256(
   self: ContractAddress, pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>
 ): Bytes<32> {
+  const [x, y] = k1_coordinates(pk);
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<8>, Bytes<32>, Uint<8>]>(
-    [pad(32, "midnight:account:grant:id:k1:v1"), self, secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>, envelope, origin_hash, slot]);
+    [pad(32, "midnight:account:grant:id:k1:v1"), self, x, y, envelope, origin_hash, slot]);
 }
 
 // The JubjubPoint element is its two coordinates, 64 bytes (section 3.4).
@@ -188,6 +344,7 @@ export pure circuit derive_grant_scope_digest(
 // Section 3.1: the k1 grantee's digest selector. Both digests are computed on
 // every call, so the envelope does not change the circuit's shape.
 export pure circuit envelope_digest(envelope: Uint<8>, h: Bytes<32>): Bytes<32> {
+  assert(envelope <= 1, "envelope is not filed");
   const plain = persistentHash<[Bytes<32>]>([h]);
   const prefixed = persistentHash<[Bytes<27>, Bytes<32>]>([pad(27, "midnight_signed_message:32:"), h]);
   return envelope == 0 ? plain : prefixed;
@@ -207,7 +364,7 @@ export pure circuit challenge_withdraw_unshielded_with_grant_k256(
   nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_unshielded")), self, x, y, grant_id, issued_at, color, amount, recipient, nonce]);
+    [dst_grant_k1_withdraw_unshielded(), self, x, y, grant_id, issued_at, color, amount, recipient, nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_with_grant_k256(
@@ -216,7 +373,7 @@ export pure circuit challenge_withdraw_shielded_with_grant_k256(
   coin: QualifiedShieldedCoinInfo, nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_shielded")), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
+    [dst_grant_k1_withdraw_shielded(), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_to_contract_with_grant_k256(
@@ -225,7 +382,7 @@ export pure circuit challenge_withdraw_shielded_to_contract_with_grant_k256(
   coin: QualifiedShieldedCoinInfo, nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_shielded_to_contract")), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
+    [dst_grant_k1_withdraw_shielded_to_contract(), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
 }
 
 export pure circuit challenge_withdraw_unshielded_with_grant_jubjub(
@@ -234,7 +391,7 @@ export pure circuit challenge_withdraw_unshielded_with_grant_jubjub(
   nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, Bytes<32>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_unshielded")), self, sig_r, pk, grant_id, issued_at, color, amount, recipient, nonce, grind_nonce]);
+    [dst_grant_v1_withdraw_unshielded(), self, sig_r, pk, grant_id, issued_at, color, amount, recipient, nonce, grind_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_with_grant_jubjub(
@@ -243,7 +400,7 @@ export pure circuit challenge_withdraw_shielded_with_grant_jubjub(
   coin: QualifiedShieldedCoinInfo, nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_shielded")), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
+    [dst_grant_v1_withdraw_shielded(), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_to_contract_with_grant_jubjub(
@@ -252,7 +409,7 @@ export pure circuit challenge_withdraw_shielded_to_contract_with_grant_jubjub(
   coin: QualifiedShieldedCoinInfo, nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_shielded_to_contract")), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
+    [dst_grant_v1_withdraw_shielded_to_contract(), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
 }
 
 // ── Scoped grants: lifecycle challenges (section 6.1) ────────────────────────
@@ -263,21 +420,21 @@ export pure circuit challenge_issue_grant_with_k256(
   self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, scope_digest: Bytes<32>, auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:issue_grant")), self, x, y, grant_id, scope_digest, auth_nonce]);
+    [dst_auth_k1_issue_grant(), self, x, y, grant_id, scope_digest, auth_nonce]);
 }
 
 export pure circuit challenge_revoke_grant_with_k256(
   self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:revoke_grant")), self, x, y, grant_id, auth_nonce]);
+    [dst_auth_k1_revoke_grant(), self, x, y, grant_id, auth_nonce]);
 }
 
 export pure circuit challenge_revoke_all_grants_with_k256(
   self: ContractAddress, x: Bytes<32>, y: Bytes<32>, auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:revoke_all_grants")), self, x, y, auth_nonce]);
+    [dst_auth_k1_revoke_all_grants(), self, x, y, auth_nonce]);
 }
 
 export pure circuit challenge_issue_grant_with_jubjub(
@@ -285,7 +442,7 @@ export pure circuit challenge_issue_grant_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:issue_grant")), self, sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce]);
+    [dst_auth_v1_issue_grant(), self, sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_revoke_grant_with_jubjub(
@@ -293,7 +450,7 @@ export pure circuit challenge_revoke_grant_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:revoke_grant")), self, sig_r, pk, grant_id, auth_nonce, grind_nonce]);
+    [dst_auth_v1_revoke_grant(), self, sig_r, pk, grant_id, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_revoke_all_grants_with_jubjub(
@@ -301,7 +458,7 @@ export pure circuit challenge_revoke_all_grants_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:revoke_all_grants")), self, sig_r, pk, auth_nonce, grind_nonce]);
+    [dst_auth_v1_revoke_all_grants(), self, sig_r, pk, auth_nonce, grind_nonce]);
 }
 
 // ── Custody chips (MIP-0012), run after the seam ─────────────────────────────
@@ -331,8 +488,11 @@ witness held_coin(color: Bytes<32>): QualifiedShieldedCoinInfo;
 
 // The spend itself. What reaches the transaction is the send path's hiding
 // commitments, nullifier and single-bit comparison, which MIP-0012 section
-// 6.1 admits; Compact asks that this be declared.
-circuit send_shielded(coin: QualifiedShieldedCoinInfo, recipient: Either<ZswapCoinPublicKey, ContractAddress>, amount: Uint<128>): ShieldedSendResult {
+// 6.1 admits; Compact asks that this be declared. The signed `color` selects
+// the coin; the coin's own color is what is spent, so the two must agree, as
+// the grants draft section 6.2 settles for grant twins.
+circuit release_shielded(coin: QualifiedShieldedCoinInfo, color: Bytes<32>, recipient: Either<ZswapCoinPublicKey, ContractAddress>, amount: Uint<128>): ShieldedSendResult {
+  assert(coin.color == color, "coin of another color");
   return sendShielded(disclose(coin), disclose(recipient), disclose(amount));
 }
 
@@ -396,7 +556,7 @@ export circuit activate_initial_device_with_jubjub(pk: JubjubPoint, salt: Bytes<
 // commitment binds, its wire form, without the cost of decoding a point.
 export circuit activate_initial_device_with_k256(x: Bytes<32>, y: Bytes<32>, salt: Bytes<32>): [] {
   assert_dormant();
-  assert(x != default<Bytes<32>> || y != default<Bytes<32>>, "key is the point at infinity");
+  assert_not_infinity(x, y);
   assert(boot_commitment_with_k256(salt, x, y) == boot_commitment, "not the committed key");
   install_initial_device(device_entry_with_k256(kernel.self(), x, y, 0, 0));
 }
@@ -412,7 +572,7 @@ export pure circuit challenge_withdraw_unshielded_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<128>, UserAddress, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:withdraw_unshielded")), self, sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce]);
+    [dst_auth_v1_withdraw_unshielded(), self, sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_with_jubjub(
@@ -421,7 +581,7 @@ export pure circuit challenge_withdraw_shielded_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, ZswapCoinPublicKey, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:withdraw_shielded")), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
+    [dst_auth_v1_withdraw_shielded(), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_to_contract_with_jubjub(
@@ -430,7 +590,7 @@ export pure circuit challenge_withdraw_shielded_to_contract_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, ContractAddress, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:withdraw_shielded_to_contract")), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
+    [dst_auth_v1_withdraw_shielded_to_contract(), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_add_device_with_jubjub(
@@ -439,7 +599,7 @@ export pure circuit challenge_add_device_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, JubjubPoint, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:add_device")), self, sig_r, pk, new_pk, auth_nonce, grind_nonce]);
+    [dst_auth_v1_add_device(), self, sig_r, pk, new_pk, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_remove_device_with_jubjub(
@@ -448,7 +608,7 @@ export pure circuit challenge_remove_device_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:remove_device")), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
+    [dst_auth_v1_remove_device(), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_rotate_enc_key_with_jubjub(
@@ -457,7 +617,7 @@ export pure circuit challenge_rotate_enc_key_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:rotate_enc_key")), self, sig_r, pk, new_key, auth_nonce, grind_nonce]);
+    [dst_auth_v1_rotate_enc_key(), self, sig_r, pk, new_key, auth_nonce, grind_nonce]);
 }
 
 export pure circuit challenge_append_inbox_with_jubjub(
@@ -466,7 +626,7 @@ export pure circuit challenge_append_inbox_with_jubjub(
   auth_nonce: Uint<64>, grind_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<192>, Uint<64>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:v1:append_inbox")), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
+    [dst_auth_v1_append_inbox(), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
 }
 
 // ── Challenges of the k1 device arm (schemes draft section 2.2) ──────────────
@@ -481,7 +641,7 @@ export pure circuit challenge_withdraw_unshielded_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<128>, UserAddress, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_unshielded")), self, x, y, color, amount, recipient, auth_nonce]);
+    [dst_auth_k1_withdraw_unshielded(), self, x, y, color, amount, recipient, auth_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_with_k256(
@@ -490,7 +650,7 @@ export pure circuit challenge_withdraw_shielded_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, ZswapCoinPublicKey, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_shielded")), self, x, y, recipient, color, amount, coin, auth_nonce]);
+    [dst_auth_k1_withdraw_shielded(), self, x, y, recipient, color, amount, coin, auth_nonce]);
 }
 
 export pure circuit challenge_withdraw_shielded_to_contract_with_k256(
@@ -499,7 +659,7 @@ export pure circuit challenge_withdraw_shielded_to_contract_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, ContractAddress, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_shielded_to_contract")), self, x, y, recipient, color, amount, coin, auth_nonce]);
+    [dst_auth_k1_withdraw_shielded_to_contract(), self, x, y, recipient, color, amount, coin, auth_nonce]);
 }
 
 export pure circuit challenge_add_device_with_k256(
@@ -508,7 +668,7 @@ export pure circuit challenge_add_device_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, JubjubPoint, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:add_device")), self, x, y, new_pk, auth_nonce]);
+    [dst_auth_k1_add_device(), self, x, y, new_pk, auth_nonce]);
 }
 
 export pure circuit challenge_remove_device_with_k256(
@@ -517,7 +677,7 @@ export pure circuit challenge_remove_device_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:remove_device")), self, x, y, entry, auth_nonce]);
+    [dst_auth_k1_remove_device(), self, x, y, entry, auth_nonce]);
 }
 
 export pure circuit challenge_rotate_enc_key_with_k256(
@@ -526,7 +686,7 @@ export pure circuit challenge_rotate_enc_key_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:rotate_enc_key")), self, x, y, new_key, auth_nonce]);
+    [dst_auth_k1_rotate_enc_key(), self, x, y, new_key, auth_nonce]);
 }
 
 export pure circuit challenge_append_inbox_with_k256(
@@ -535,22 +695,20 @@ export pure circuit challenge_append_inbox_with_k256(
   auth_nonce: Uint<64>
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<192>, Uint<64>]>(
-    [dst(pad(64, "midnight:account:auth:k1:v1:append_inbox")), self, x, y, entry, auth_nonce]);
+    [dst_auth_k1_append_inbox(), self, x, y, entry, auth_nonce]);
 }
 
 // ── Gated circuits of the JubJub device arm ──────────────────────────────────
 //
-// Each: consume the device entry, verify over its challenge, advance, then the
-// body (MIP-0013 section 4). The authorising material is witness data and is
-// never disclosed.
+// Each computes its challenge, passes the gate, then runs its body. The
+// authorising material is witness data and is never disclosed.
 
 export circuit withdraw_unshielded_with_jubjub(
   color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
-  consume_device_with_jubjub(pk, use_counter);
-  verify_with_jubjub(pk, challenge_withdraw_unshielded_with_jubjub(kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter,
+    challenge_withdraw_unshielded_with_jubjub(kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce), sig_r, sig_s);
   release_unshielded(disclose(color), disclose(amount), disclose(recipient));
 }
 
@@ -558,24 +716,22 @@ export circuit withdraw_shielded_with_jubjub(
   recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): Maybe<ShieldedCoinInfo> {
-  consume_device_with_jubjub(pk, use_counter);
   const coin = held_coin(color);
-  verify_with_jubjub(pk, challenge_withdraw_shielded_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter,
+    challenge_withdraw_shielded_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
   // MIP-0012 section 6.3: sendShielded routes the change back to the contract,
   // so its change is the surviving coin, returned privately to the caller.
-  return disclose(send_shielded(coin, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
+  return disclose(release_shielded(coin, color, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
 }
 
 export circuit withdraw_shielded_to_contract_with_jubjub(
   recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
-  consume_device_with_jubjub(pk, use_counter);
   const coin = held_coin(color);
-  verify_with_jubjub(pk, challenge_withdraw_shielded_to_contract_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
-  const result = send_shielded(coin, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  authorise_with_jubjub(pk, use_counter,
+    challenge_withdraw_shielded_to_contract_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
+  const result = release_shielded(coin, color, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
   return disclose([result.sent, result.change]);
 }
 
@@ -583,9 +739,7 @@ export circuit add_device_with_jubjub(
   new_pk: JubjubPoint,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
-  consume_device_with_jubjub(pk, use_counter);
-  verify_with_jubjub(pk, challenge_add_device_with_jubjub(kernel.self(), sig_r, pk, new_pk, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter, challenge_add_device_with_jubjub(kernel.self(), sig_r, pk, new_pk, auth_nonce, grind_nonce), sig_r, sig_s);
   add_jubjub_device(new_pk);
 }
 
@@ -593,9 +747,7 @@ export circuit remove_device_with_jubjub(
   entry: Bytes<32>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
-  consume_device_with_jubjub(pk, use_counter);
-  verify_with_jubjub(pk, challenge_remove_device_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter, challenge_remove_device_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
   remove_device_entry(disclose(entry));
 }
 
@@ -604,9 +756,7 @@ export circuit rotate_enc_key_with_jubjub(
   new_key: Bytes<32>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
-  consume_device_with_jubjub(pk, use_counter);
-  verify_with_jubjub(pk, challenge_rotate_enc_key_with_jubjub(kernel.self(), sig_r, pk, new_key, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter, challenge_rotate_enc_key_with_jubjub(kernel.self(), sig_r, pk, new_key, auth_nonce, grind_nonce), sig_r, sig_s);
   enc_key = disclose(new_key);
 }
 
@@ -615,25 +765,21 @@ export circuit append_inbox_with_jubjub(
   entry: Bytes<192>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
-  consume_device_with_jubjub(pk, use_counter);
-  verify_with_jubjub(pk, challenge_append_inbox_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
-  advance_auth();
+  authorise_with_jubjub(pk, use_counter, challenge_append_inbox_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
   append_inbox_entry(disclose(entry));
 }
 
 // ── Gated circuits of the k1 device arm (schemes draft section 4.2) ──────────
 //
 // ABI: (...args, pk: Secp256k1Point, use_counter: Uint<64>,
-// sig: Secp256k1EcdsaSignature), in MIP-0013's gate order.
+// sig: Secp256k1EcdsaSignature).
 
 export circuit withdraw_unshielded_with_k256(
   color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
-  verify_with_k256(pk, challenge_withdraw_unshielded_with_k256(kernel.self(), x, y, color, amount, recipient, auth_nonce), sig);
-  advance_auth();
+  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_unshielded_with_k256(kernel.self(), x, y, color, amount, recipient, auth_nonce), sig);
   release_unshielded(disclose(color), disclose(amount), disclose(recipient));
 }
 
@@ -642,11 +788,9 @@ export circuit withdraw_shielded_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): Maybe<ShieldedCoinInfo> {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
   const coin = held_coin(color);
-  verify_with_k256(pk, challenge_withdraw_shielded_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
-  advance_auth();
-  return disclose(send_shielded(coin, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
+  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_shielded_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  return disclose(release_shielded(coin, color, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
 }
 
 export circuit withdraw_shielded_to_contract_with_k256(
@@ -654,11 +798,9 @@ export circuit withdraw_shielded_to_contract_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
   const coin = held_coin(color);
-  verify_with_k256(pk, challenge_withdraw_shielded_to_contract_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
-  advance_auth();
-  const result = send_shielded(coin, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_shielded_to_contract_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  const result = release_shielded(coin, color, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
   return disclose([result.sent, result.change]);
 }
 
@@ -667,9 +809,7 @@ export circuit add_device_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
-  verify_with_k256(pk, challenge_add_device_with_k256(kernel.self(), x, y, new_pk, auth_nonce), sig);
-  advance_auth();
+  authorise_with_k256(pk, x, y, use_counter, challenge_add_device_with_k256(kernel.self(), x, y, new_pk, auth_nonce), sig);
   add_jubjub_device(new_pk);
 }
 
@@ -678,9 +818,7 @@ export circuit remove_device_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
-  verify_with_k256(pk, challenge_remove_device_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
-  advance_auth();
+  authorise_with_k256(pk, x, y, use_counter, challenge_remove_device_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   remove_device_entry(disclose(entry));
 }
 
@@ -689,9 +827,7 @@ export circuit rotate_enc_key_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
-  verify_with_k256(pk, challenge_rotate_enc_key_with_k256(kernel.self(), x, y, new_key, auth_nonce), sig);
-  advance_auth();
+  authorise_with_k256(pk, x, y, use_counter, challenge_rotate_enc_key_with_k256(kernel.self(), x, y, new_key, auth_nonce), sig);
   enc_key = disclose(new_key);
 }
 
@@ -700,8 +836,6 @@ export circuit append_inbox_with_k256(
   pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  consume_device_with_k256(x, y, use_counter);
-  verify_with_k256(pk, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
-  advance_auth();
+  authorise_with_k256(pk, x, y, use_counter, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   append_inbox_entry(disclose(entry));
 }

@@ -5,11 +5,11 @@
 import {
   ARMS,
   CHANGE_ENTRY_BYTES,
-  ENVELOPES,
   GRANT_OPERATIONS,
   LIFECYCLE_CIRCUITS,
-  RECIPIENT_KINDS,
   type Arm,
+  assertEnvelope,
+  assertRecipientKind,
   type Bytes32,
   type Envelope,
   type GrantCall,
@@ -34,7 +34,7 @@ import {
   rpCommitPreimage,
   scopeDigestPreimage,
   spentCommitPreimage,
-} from '../src/grants/index.ts';
+} from '../src/index.ts';
 import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
 
 type VectorArg = string | number | boolean | Readonly<Record<string, string>>;
@@ -96,14 +96,7 @@ const record = (args: Args, key: string): Args => {
   return value;
 };
 
-const oneOf = <T extends number>(args: Args, key: string, allowed: readonly T[]): T => {
-  const value = smallInt(args, key);
-  const found = allowed.find((candidate) => candidate === value);
-  if (found === undefined) throw new Error(`argument ${key} = ${value} is outside ${allowed.join(', ')}`);
-  return found;
-};
-
-const envelopeOf = (args: Args): Envelope => oneOf(args, 'envelope', ENVELOPES);
+const envelopeOf = (args: Args): Envelope => assertEnvelope(smallInt(args, 'envelope'));
 
 // The circuit-name suffix of each arm in Passport's compiled roster.
 const ARM_SUFFIX: Readonly<Record<Arm, string>> = { k1: 'k256', v1: 'jubjub' };
@@ -126,7 +119,7 @@ const signerOf = (arm: Arm, args: Args): Signer => (arm === 'k1' ? { arm, pk: po
 
 const objectOf = (args: Args): GrantObject => ({
   color: hex(args, 'color'),
-  recipientKind: oneOf(args, 'recipient_kind', RECIPIENT_KINDS),
+  recipientKind: assertRecipientKind(smallInt(args, 'recipient_kind')),
   recipient: hex(args, 'recipient'),
   maxCoinValue: int(args, 'max_coin_value'),
 });

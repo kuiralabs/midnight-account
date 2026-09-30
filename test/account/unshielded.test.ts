@@ -3,20 +3,18 @@
 
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { type DeviceCall, JUBJUB_ORDER } from '../../src/grants/index.ts';
-import { Account, type V1Authorisation, V1_MISMATCH } from './AccountSimulator.ts';
+import { JUBJUB_ORDER } from '../../src/index.ts';
+import { Account, V1_MISMATCH } from './AccountSimulator.ts';
+import type { V1Authorisation } from './devices.ts';
+import { ALICE, NIGHT, withdrawal } from './fixtures.ts';
 
-const NIGHT = new Uint8Array(32);
-const ALICE = { bytes: new Uint8Array(32).fill(0xa1) };
 
-const withdrawal = (amount: bigint): DeviceCall => ({ circuit: 'withdraw_unshielded', color: NIGHT, amount, recipient: ALICE.bytes });
 
 describe('unshielded custody on the JubJub device arm', () => {
   let account: Account;
 
   beforeEach(async () => {
-    account = await Account.deploy();
-    await account.activate();
+    account = await Account.active();
   });
 
   it('a deposit credits the mirror and advances round, not auth_nonce', async () => {

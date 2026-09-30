@@ -9,7 +9,7 @@ import {
   envelopeDigest,
   hexOf,
   jubjubAdd,
-  jubjubGenerator,
+  JUBJUB_GENERATOR,
   jubjubMul,
   ascii,
   grindNonceFor,
@@ -19,9 +19,9 @@ import {
   originHash,
   pointFromWire,
   sha256,
-  verifyK1,
+  verifyK1Grant,
   verifyV1,
-} from '../src/grants/index.ts';
+} from '../src/index.ts';
 import { dstTagFor, fixtureKeyHex, jubjubSignatureCase, k1SignatureCase, preimageFor, type Vector } from './vectorCases.ts';
 import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
 
@@ -76,15 +76,15 @@ describe("Passport's signature vectors", () => {
       });
 
       it('verifies, in the low-S form given', () => {
-        assert.equal(verifyK1(key, signature.challenge, lowS), true);
+        assert.equal(verifyK1Grant(key, signature.challenge, lowS), true);
       });
 
       it('verifies in the high-S form too, as the text requires', () => {
-        assert.equal(verifyK1(key, signature.challenge, { r: lowS.r, s: signature.sHigh }), true);
+        assert.equal(verifyK1Grant(key, signature.challenge, { r: lowS.r, s: signature.sHigh }), true);
       });
 
       it('does not verify for a key issued under the other envelope', () => {
-        assert.equal(verifyK1({ ...key, envelope: signature.envelope === 0 ? 1 : 0 }, signature.challenge, lowS), false);
+        assert.equal(verifyK1Grant({ ...key, envelope: signature.envelope === 0 ? 1 : 0 }, signature.challenge, lowS), false);
       });
     });
   }
@@ -104,12 +104,12 @@ describe("Passport's signature vectors", () => {
     });
 
     it('the key is that of the pinned secret', () => {
-      assert.deepEqual(jubjub.signer.pk, jubjubMul(jubjubGenerator, jubjub.sk));
+      assert.deepEqual(jubjub.signer.pk, jubjubMul(JUBJUB_GENERATOR, jubjub.sk));
     });
 
     it('announcement and response are those of the pinned nonce scalar', () => {
-      assert.deepEqual(signature.r, jubjubMul(jubjubGenerator, jubjub.nonceScalar));
-      assert.deepEqual(signature.r, jubjub.signer.sigR);
+      assert.deepEqual(signature.sigR, jubjubMul(JUBJUB_GENERATOR, jubjub.nonceScalar));
+      assert.deepEqual(signature.sigR, jubjub.signer.sigR);
       assert.equal(signature.s, (jubjub.nonceScalar + c * jubjub.sk) % JUBJUB_ORDER);
     });
 
@@ -118,7 +118,7 @@ describe("Passport's signature vectors", () => {
     });
 
     it('does not verify for another key', () => {
-      assert.equal(verifyV1(jubjubAdd(jubjubGenerator, jubjubGenerator), jubjub.challenge, signature), false);
+      assert.equal(verifyV1(jubjubAdd(JUBJUB_GENERATOR, JUBJUB_GENERATOR), jubjub.challenge, signature), false);
     });
 
     it('does not verify over a challenge the signer did not grind', () => {

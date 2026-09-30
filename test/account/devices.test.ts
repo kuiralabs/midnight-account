@@ -3,25 +3,12 @@
 
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { FIELD_MODULUS, JUBJUB_IDENTITY, isOnJubjub, jubjubAdd, jubjubGenerator, type Point } from '../../src/grants/index.ts';
-import { Account, JubjubDevice, toRuntimePoint, V1_MISMATCH } from './AccountSimulator.ts';
-
-const NIGHT = new Uint8Array(32);
-const ALICE = { bytes: new Uint8Array(32).fill(0xa1) };
-
-// A square root of -1 in the BLS12-381 scalar field. q - 1 = 2^32 * t with t
-// odd, and 7 generates the field's multiplicative group, so 7^(t * 2^30) has
-// order four: its square is -1.
-const squareRootOfMinusOne = (): bigint => {
-  const q = FIELD_MODULUS.v1;
-  let [result, base, exponent] = [1n, 7n, ((q - 1n) >> 32n) << 30n];
-  for (; exponent > 0n; exponent >>= 1n, base = (base * base) % q) if (exponent & 1n) result = (result * base) % q;
-  return result;
-};
-
-const ORDER_TWO: Point = { x: 0n, y: FIELD_MODULUS.v1 - 1n };
-// (sqrt(-1), 0): on -x^2 + y^2 = 1 + d x^2 y^2, and of order four.
-const ORDER_FOUR: Point = { x: squareRootOfMinusOne(), y: 0n };
+import { FIELD_MODULUS, JUBJUB_IDENTITY, type Point, isOnJubjub } from '../../src/index.ts';
+import { MIXED_ORDER_FOUR, MIXED_ORDER_TWO, ORDER_FOUR, ORDER_TWO, SQRT_MINUS_ONE } from '../curvePoints.ts';
+import { Account, V1_MISMATCH } from './AccountSimulator.ts';
+import { JubjubDevice } from './devices.ts';
+import { ALICE, NIGHT, inboxEntry } from './fixtures.ts';
+import { toRuntimePoint } from './runtime.ts';
 
 const addDevice = (account: Account, by: JubjubDevice, newPk: Point) =>
   account.asDevice(by, { circuit: 'add_device', newPk }, (auth) => account.circuits.add_device_with_jubjub(toRuntimePoint(newPk), ...auth));
@@ -31,8 +18,7 @@ describe('device lifecycle on the JubJub arm', () => {
   let phone: JubjubDevice;
 
   beforeEach(async () => {
-    account = await Account.deploy();
-    await account.activate();
+    account = await Account.active();
     phone = account.bootDevice;
   });
 
@@ -63,7 +49,7 @@ describe('device lifecycle on the JubJub arm', () => {
 
     it('the small-order points below are points of the curve', () => {
       assert.ok(isOnJubjub(ORDER_TWO) && isOnJubjub(ORDER_FOUR));
-      assert.equal((squareRootOfMinusOne() ** 2n + 1n) % FIELD_MODULUS.v1, 0n);
+      assert.equal((SQRT_MINUS_ONE ** 2n + 1n) % FIELD_MODULUS.v1, 0n);
     });
 
     // Measured on runtime 0.19.0: every one of these traps the runtime's own
@@ -73,8 +59,8 @@ describe('device lifecycle on the JubJub arm', () => {
     for (const [name, pk] of [
       ['a point of order two', ORDER_TWO],
       ['a point of order four', ORDER_FOUR],
-      ['the generator plus the point of order two', jubjubAdd(jubjubGenerator, ORDER_TWO)],
-      ['the generator plus a point of order four', jubjubAdd(jubjubGenerator, ORDER_FOUR)],
+      ['the generator plus the point of order two', MIXED_ORDER_TWO],
+      ['the generator plus a point of order four', MIXED_ORDER_FOUR],
     ] as const) {
       it(`refuses ${name}`, async () => {
         await assert.rejects(addDevice(account, phone, pk));
@@ -114,8 +100,7 @@ describe('the encryption key and the inbox', () => {
   let account: Account;
 
   beforeEach(async () => {
-    account = await Account.deploy();
-    await account.activate();
+    account = await Account.active();
   });
 
   it('rotate_enc_key is the one way to change enc_key', async () => {
@@ -127,7 +112,7 @@ describe('the encryption key and the inbox', () => {
   });
 
   it('append_inbox appends one entry under a device signature', async () => {
-    const entry = new Uint8Array(192).fill(1);
+    const entry = inboxEntry(1);
     await account.asDevice(account.bootDevice, { circuit: 'append_inbox', entry }, (auth) => account.circuits.append_inbox_with_jubjub(entry, ...auth));
     const state = await account.state();
     assert.equal(state.inbox_count, 1n);

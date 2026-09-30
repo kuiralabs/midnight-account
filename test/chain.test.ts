@@ -20,8 +20,8 @@ import {
   pointFromWire,
   scopeDigestPreimage,
   sha256,
-  verifyK1,
-} from '../src/grants/index.ts';
+  verifyK1Grant,
+} from '../src/index.ts';
 import { fixtureKeyHex, k1SignatureCase } from './vectorCases.ts';
 import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
 
@@ -65,7 +65,7 @@ describe('a k1 grant from origin to signature', () => {
     const challenge = sha256(grantChallengePreimage(self, k1, { grantId, issuedAt: 1n, nonce: 0n }, call));
     for (const signature of passport.signatures.filter((s) => s.arm === 'k1').map(k1SignatureCase)) {
       assert.deepEqual(challenge, signature.challenge);
-      assert.equal(verifyK1(grantee, challenge, k1SignatureFromWire(signature.sigLe)), signature.envelope === grantee.envelope);
+      assert.equal(verifyK1Grant(grantee, challenge, k1SignatureFromWire(signature.sigLe)), signature.envelope === grantee.envelope);
     }
   });
 });

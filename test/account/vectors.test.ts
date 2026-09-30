@@ -7,24 +7,21 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type GrantCall, type Point, type Signer, hexOf, pointElement } from '../../src/grants/index.ts';
+import { type LifecycleCall, type Signer, hexOf, pointCoordinates } from '../../src/index.ts';
 import { pureCircuits } from '../../contract/managed/Account/contract/index.js';
 import { type ParsedVector, type Vector, parseVector } from '../vectorCases.ts';
 import passport from '../fixtures/passport-grants-e1.json' with { type: 'json' };
-import { toRuntimeCoin, toRuntimePoint, toRuntimeSecp256k1 } from './AccountSimulator.ts';
+import { toRuntimeCoin, toRuntimePoint, toRuntimeSecp256k1 } from './runtime.ts';
 
 const vectors: readonly Vector[] = passport.vectors;
 
-const coordinates = (pk: Point): [Uint8Array, Uint8Array] => {
-  const element = pointElement(pk);
-  return [element.subarray(0, 32), element.subarray(32)];
-};
-
-const grantChallenge = (self: Uint8Array, signer: Signer, grantId: Uint8Array, issuedAt: bigint, nonce: bigint, call: GrantCall): Uint8Array => {
-  const address = { bytes: self };
+const grantChallenge = (parsed: Extract<ParsedVector, { kind: 'grant_challenge' }>): Uint8Array => {
+  const { signer, call } = parsed;
+  const { grantId, issuedAt, nonce } = parsed.grant;
+  const address = { bytes: parsed.self };
   if (call.operation === 'withdraw_unshielded') {
     if (signer.arm === 'k1') {
-      return pureCircuits.challenge_withdraw_unshielded_with_grant_k256(address, ...coordinates(signer.pk), grantId, issuedAt, call.color, call.amount, call.recipient, nonce);
+      return pureCircuits.challenge_withdraw_unshielded_with_grant_k256(address, ...pointCoordinates(signer.pk), grantId, issuedAt, call.color, call.amount, call.recipient, nonce);
     }
     return pureCircuits.challenge_withdraw_unshielded_with_grant_jubjub(
       address, toRuntimePoint(signer.sigR), toRuntimePoint(signer.pk), grantId, issuedAt, call.color, call.amount, call.recipient, nonce, signer.grindNonce,
@@ -32,7 +29,7 @@ const grantChallenge = (self: Uint8Array, signer: Signer, grantId: Uint8Array, i
   }
   const shielded = [call.recipient, call.color, call.amount, call.changeEntry, call.encPk, toRuntimeCoin(call.coin)] as const;
   if (signer.arm === 'k1') {
-    const k1 = [address, ...coordinates(signer.pk), grantId, issuedAt, ...shielded, nonce] as const;
+    const k1 = [address, ...pointCoordinates(signer.pk), grantId, issuedAt, ...shielded, nonce] as const;
     return call.operation === 'withdraw_shielded'
       ? pureCircuits.challenge_withdraw_shielded_with_grant_k256(...k1)
       : pureCircuits.challenge_withdraw_shielded_to_contract_with_grant_k256(...k1);
@@ -47,7 +44,7 @@ const deviceChallenge = (parsed: Extract<ParsedVector, { kind: 'device_challenge
   const { signer, call, authNonce } = parsed;
   const address = { bytes: parsed.self };
   if (signer.arm === 'k1') {
-    const key = [address, ...coordinates(signer.pk)] as const;
+    const key = [address, ...pointCoordinates(signer.pk)] as const;
     switch (call.circuit) {
       case 'issue_grant':
         return pureCircuits.challenge_issue_grant_with_k256(...key, call.grantId, call.scopeDigest, authNonce);
@@ -56,8 +53,13 @@ const deviceChallenge = (parsed: Extract<ParsedVector, { kind: 'device_challenge
       case 'revoke_all_grants':
         return pureCircuits.challenge_revoke_all_grants_with_k256(...key, authNonce);
     }
+  } else {
+    return jubjubDeviceChallenge(parsed.self, signer, call, authNonce);
   }
-  const key = [address, toRuntimePoint(signer.sigR), toRuntimePoint(signer.pk)] as const;
+};
+
+const jubjubDeviceChallenge = (self: Uint8Array, signer: Extract<Signer, { arm: 'v1' }>, call: LifecycleCall, authNonce: bigint): Uint8Array => {
+  const key = [{ bytes: self }, toRuntimePoint(signer.sigR), toRuntimePoint(signer.pk)] as const;
   switch (call.circuit) {
     case 'issue_grant':
       return pureCircuits.challenge_issue_grant_with_jubjub(...key, call.grantId, call.scopeDigest, authNonce, signer.grindNonce);
@@ -99,7 +101,7 @@ const compiledDigest = (parsed: ParsedVector): Uint8Array => {
     case 'envelope_digest':
       return pureCircuits.envelope_digest(BigInt(parsed.envelope), parsed.h);
     case 'grant_challenge':
-      return grantChallenge(parsed.self, parsed.signer, parsed.grant.grantId, parsed.grant.issuedAt, parsed.grant.nonce, parsed.call);
+      return grantChallenge(parsed);
     case 'device_challenge':
       return deviceChallenge(parsed);
   }
