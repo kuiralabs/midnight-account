@@ -1,0 +1,18 @@
+{
+  "name": "midnight-bench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Bench on Midnight: agents pay per attempt out of a scoped grant, and the result is written to their identity. First slice: Passport's scoped-grant recipes implemented from the MIP text and checked against their published vectors.",
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.13.2",
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
