@@ -15,7 +15,7 @@ import {
   grantIdPreimage,
   hexOf,
   k1SignatureFromWire,
-  lifecycleChallengePreimage,
+  deviceChallengePreimage,
   originHash,
   pointFromWire,
   scopeDigestPreimage,
@@ -56,7 +56,7 @@ describe('a k1 grant from origin to signature', () => {
   const scopeDigest = sha256(scopeDigestPreimage(scope));
 
   it('the owner device signs issue_grant over the derived grant_id and scope digest', () => {
-    const challenge = sha256(lifecycleChallengePreimage(self, k1, { circuit: 'issue_grant', grantId, scopeDigest }, 1n));
+    const challenge = sha256(deviceChallengePreimage(self, k1, { circuit: 'issue_grant', grantId, scopeDigest }, 1n));
     assert.equal(hexOf(challenge), expected('pinned', 'challenge_issue_grant_with_k256'));
   });
 

@@ -1,9 +1,10 @@
 // The byte recipes of the scoped-grants draft MIP (sections 3.1, 4.3 to 4.5,
-// 6.1 and 6.3) and of MIP-0013 section 5.1, written from their text alone.
-// Each `…Preimage` returns the exact bytes the text lists; the digest is
-// SHA-256 of them, so a dApp or grantee needs no compiled module.
+// 6.1 and 6.3), of MIP-0013 sections 3 and 5.1, and of the schemes draft
+// section 2.2, written from their text alone. Each `…Preimage` returns the
+// exact bytes the text lists; the digest is SHA-256 of them, so a dApp, a
+// device or a grantee needs no compiled module.
 
-import { ascii, concat, flag, pad, sha256, u128, u64, u8 } from './bytes.ts';
+import { ascii, concat, flag, littleEndianBytes, pad, sha256, u128, u64, u8 } from './bytes.ts';
 import { assertNormalisedClientId } from './clientId.ts';
 import type { Arm, Point } from './curves.ts';
 import { pointElement } from './wire.ts';
@@ -72,6 +73,40 @@ export type LifecycleCall =
   | { readonly circuit: 'revoke_grant'; readonly grantId: Bytes32 }
   | { readonly circuit: 'revoke_all_grants' };
 
+// The account's own device-gated circuits (MIP-0012 sections 5 to 6.7,
+// MIP-0013 section 6), each call with its arguments in declaration order and,
+// for the shielded ones, the coin their `held_coin` witness returns.
+export const ACCOUNT_CIRCUITS = [
+  'withdraw_unshielded',
+  'withdraw_shielded',
+  'withdraw_shielded_to_contract',
+  'add_device',
+  'remove_device',
+  'rotate_enc_key',
+  'append_inbox',
+] as const;
+export type AccountCircuit = (typeof ACCOUNT_CIRCUITS)[number];
+
+export const INBOX_ENTRY_BYTES = 192;
+
+export type AccountCall =
+  | { readonly circuit: 'withdraw_unshielded'; readonly color: Bytes32; readonly amount: bigint; readonly recipient: Bytes32 }
+  | {
+      readonly circuit: 'withdraw_shielded' | 'withdraw_shielded_to_contract';
+      readonly recipient: Bytes32;
+      readonly color: Bytes32;
+      readonly amount: bigint;
+      readonly coin: HeldCoin;
+    }
+  | { readonly circuit: 'add_device'; readonly newPk: Point }
+  | { readonly circuit: 'remove_device'; readonly entry: Bytes32 }
+  | { readonly circuit: 'rotate_enc_key'; readonly newKey: Bytes32 }
+  | { readonly circuit: 'append_inbox'; readonly entry: Uint8Array };
+
+// Every call a device signs: the account's circuits and the grant lifecycle.
+export type DeviceCall = AccountCall | LifecycleCall;
+export type DeviceCircuit = DeviceCall['circuit'];
+
 // Who signs a challenge. The JubJub arm's challenge also binds the
 // signature's announcement `sig_r` and the grinding counter (MIP-0013 5.1).
 export type Signer =
@@ -79,7 +114,8 @@ export type Signer =
   | { readonly arm: 'v1'; readonly pk: Point; readonly sigR: Point; readonly grindNonce: bigint };
 
 export const ENVELOPE_1_PREFIX = 'midnight_signed_message:32:';
-export const CHANGE_ENTRY_BYTES = 192;
+// A shielded twin's change entry is an InboxEntry (MIP-0012 section 6.4).
+export const CHANGE_ENTRY_BYTES = INBOX_ENTRY_BYTES;
 
 const ENVELOPE_1_PREFIX_BYTES = ascii(ENVELOPE_1_PREFIX);
 const NO_BYTES = new Uint8Array(0);
@@ -92,7 +128,11 @@ const MARKER: Readonly<Record<Arm, string>> = { k1: 'k1:', v1: '' };
 
 export const grantIdTag = (arm: Arm): string => `midnight:account:grant:id:${MARKER[arm]}v1`;
 export const grantAuthTag = (arm: Arm, operation: GrantOperation): string => `midnight:account:grant:auth:${MARKER[arm]}v1:${operation}`;
-export const lifecycleAuthTag = (arm: Arm, circuit: LifecycleCircuit): string => `midnight:account:auth:${MARKER[arm]}v1:${circuit}`;
+// MIP-0013 section 5.1: the tag names the circuit without its arm suffix; the
+// arm is the family's marker.
+export const deviceAuthTag = (arm: Arm, circuit: DeviceCircuit): string => `midnight:account:auth:${MARKER[arm]}v1:${circuit}`;
+export const deviceEntryTag = (arm: Arm): string => `midnight:account:device:${MARKER[arm]}v1`;
+export const bootTag = (arm: Arm): string => `midnight:account:boot:${MARKER[arm]}v1`;
 
 const ORIGIN_TAG = 'midnight:account:grant:origin:v1';
 const OBJECT_TAG = 'midnight:account:grant:obj:v1';
@@ -189,10 +229,7 @@ const callElements = (call: GrantCall): Uint8Array => {
     u128(call.amount),
     fixed(CHANGE_ENTRY_BYTES, call.changeEntry, 'change_entry'),
     bytes32(call.encPk, 'enc_pk'),
-    bytes32(call.coin.nonce, 'coin.nonce'),
-    bytes32(call.coin.color, 'coin.color'),
-    u128(call.coin.value),
-    u64(call.coin.mtIndex),
+    coinElements(call.coin),
   );
 };
 
@@ -212,10 +249,26 @@ export const grantChallengePreimage = (self: Bytes32, signer: Signer, grant: Gra
   );
 };
 
-// Section 6.1 and MIP-0013 5.1: the device family's challenge over the
-// lifecycle circuit's arguments.
-const lifecycleArgs = (call: LifecycleCall): Uint8Array => {
+const coinElements = (coin: HeldCoin): Uint8Array =>
+  concat(bytes32(coin.nonce, 'coin.nonce'), bytes32(coin.color, 'coin.color'), u128(coin.value), u64(coin.mtIndex));
+
+// MIP-0013 section 5.1 and the grants draft section 6.1: a device call's
+// arguments, then the values its witnesses return.
+const deviceCallElements = (call: DeviceCall): Uint8Array => {
   switch (call.circuit) {
+    case 'withdraw_unshielded':
+      return concat(bytes32(call.color, 'color'), u128(call.amount), bytes32(call.recipient, 'recipient'));
+    case 'withdraw_shielded':
+    case 'withdraw_shielded_to_contract':
+      return concat(bytes32(call.recipient, 'recipient'), bytes32(call.color, 'color'), u128(call.amount), coinElements(call.coin));
+    case 'add_device':
+      return pointElement(call.newPk);
+    case 'remove_device':
+      return bytes32(call.entry, 'entry');
+    case 'rotate_enc_key':
+      return bytes32(call.newKey, 'new_key');
+    case 'append_inbox':
+      return fixed(INBOX_ENTRY_BYTES, call.entry, 'entry');
     case 'issue_grant':
       return concat(bytes32(call.grantId, 'grant_id'), bytes32(call.scopeDigest, 'scope_digest'));
     case 'revoke_grant':
@@ -225,7 +278,15 @@ const lifecycleArgs = (call: LifecycleCall): Uint8Array => {
   }
 };
 
-export const lifecycleChallengePreimage = (self: Bytes32, signer: Signer, call: LifecycleCall, authNonce: bigint): Uint8Array => {
+export const deviceChallengePreimage = (self: Bytes32, signer: Signer, call: DeviceCall, authNonce: bigint): Uint8Array => {
   const { key, tail } = framing(signer);
-  return concat(dst(lifecycleAuthTag(signer.arm, call.circuit)), bytes32(self, 'self'), key, lifecycleArgs(call), u64(authNonce), tail);
+  return concat(dst(deviceAuthTag(signer.arm, call.circuit)), bytes32(self, 'self'), key, deviceCallElements(call), u64(authNonce), tail);
 };
+
+// MIP-0013 section 3, and the schemes draft 3.1 for the ECDSA arms: the
+// single-use device entry of a key at a use counter, and the boot commitment.
+export const deviceEntryPreimage = (self: Bytes32, arm: Arm, pk: Point, epoch: bigint, useCounter: bigint): Uint8Array =>
+  concat(pad(IDENTITY_PAD, deviceEntryTag(arm)), bytes32(self, 'self'), pointElement(pk), littleEndianBytes(epoch, 4), u64(useCounter));
+
+export const bootCommitmentPreimage = (arm: Arm, salt: Bytes32, pk: Point): Uint8Array =>
+  concat(pad(IDENTITY_PAD, bootTag(arm)), bytes32(salt, 'salt'), pointElement(pk));

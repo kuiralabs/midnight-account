@@ -24,8 +24,8 @@ import {
   grantAuthTag,
   grantChallengePreimage,
   grantIdPreimage,
-  lifecycleAuthTag,
-  lifecycleChallengePreimage,
+  deviceAuthTag,
+  deviceChallengePreimage,
   objectCommitPreimage,
   pointFromWire,
   rpCommitPreimage,
@@ -202,7 +202,7 @@ const challengeFor = (challenge: ChallengeCircuit, args: Args): ((signer: Signer
   }
   const call = lifecycleCallOf(challenge.circuit, args);
   const authNonce = int(args, 'auth_nonce');
-  return (signer) => lifecycleChallengePreimage(self, signer, call, authNonce);
+  return (signer) => deviceChallengePreimage(self, signer, call, authNonce);
 };
 
 export const preimageFor = ({ circuit, args }: Vector): Uint8Array => {
@@ -243,7 +243,7 @@ export const preimageFor = ({ circuit, args }: Vector): Uint8Array => {
 // The domain tag the text's naming rule gives for a challenge circuit.
 export const dstTagFor = ({ circuit }: Vector): string => {
   const challenge = challengeCircuitOf(circuit);
-  return challenge.kind === 'grant' ? grantAuthTag(challenge.arm, challenge.operation) : lifecycleAuthTag(challenge.arm, challenge.circuit);
+  return challenge.kind === 'grant' ? grantAuthTag(challenge.arm, challenge.operation) : deviceAuthTag(challenge.arm, challenge.circuit);
 };
 
 // Passport's pinned signatures. The JSON holds both shapes in one array, so

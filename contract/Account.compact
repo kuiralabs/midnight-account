@@ -1,0 +1,313 @@
+pragma language_version >= 0.26;
+
+import CompactStandardLibrary;
+
+// A personal account: MIP-0012 custody of unshielded and shielded tokens,
+// authorised by MIP-0013 device keys, with the scoped grants of the
+// scoped-grants draft (spec_version 2). Written from the text of those
+// documents (MIP-0012 and MIP-0013 as merged upstream, the grants and
+// signature-schemes drafts at Passport commit 55aa287), not from Passport's
+// contract. The seam instantiated here is MIP-0013's (MIP-0012 section 4).
+
+// ── State ────────────────────────────────────────────────────────────────────
+
+// MIP-0012 section 8; the grants draft section 4.1 sets it to 2.
+export sealed ledger spec_version: Uint<8>;
+
+// MIP-0012 section 3.
+export ledger round: Uint<64>;
+export ledger enc_key: Bytes<32>;
+export ledger inbox: Map<Uint<64>, Bytes<192>>;
+export ledger inbox_count: Uint<64>;
+export ledger unshielded_balances: Map<Bytes<32>, Uint<128>>;
+
+// MIP-0013 section 3.
+export ledger devices: Set<Bytes<32>>;
+export ledger device_epoch: Uint<32>;
+export ledger device_count: Uint<8>;
+export ledger auth_nonce: Uint<64>;
+
+// MIP-0013 section 3: the boot commitment stored at deploy, burned (set to
+// zero) by activation. Non-zero means the account is not yet activated.
+export ledger boot_commitment: Bytes<32>;
+
+constructor(boot: Bytes<32>, account_enc_key: Bytes<32>) {
+  assert(boot != default<Bytes<32>>, "boot commitment is zero");
+  spec_version = 2;
+  boot_commitment = disclose(boot);
+  enc_key = disclose(account_enc_key);
+}
+
+// MIP-0012 INV-7: every state-changing call strictly increases `round`.
+circuit advance_round(): [] {
+  round = (round + 1) as Uint<64>;
+}
+
+// ── JubJub device keys (MIP-0013) ───────────────────────────────────────────
+
+// MIP-0013 S2: `add_device` SHOULD reject keys outside the prime-order
+// subgroup. [r_J]P == O holds exactly on that subgroup, identity included,
+// so the identity is refused separately. r_J - 1 is the largest scalar, and
+// [r_J - 1]P + P is [r_J]P.
+circuit assert_prime_order_key(pk: JubjubPoint): [] {
+  const identity = ecMulGenerator(0 as JubjubScalar);
+  const r_j_minus_1 = (6554484396890773809930967563523245729705921265872317281365359162392183254198 as Field) as JubjubScalar;
+  assert(pk != identity, "device key is the identity");
+  assert(ecAdd(ecMul(pk, r_j_minus_1), pk) == identity, "device key outside the prime-order subgroup");
+}
+
+// MIP-0013 section 3: the single-use entry of `pk` at `use_counter`.
+export pure circuit device_entry_with_jubjub(self: ContractAddress, pk: JubjubPoint, epoch: Uint<32>, use_counter: Uint<64>): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, Uint<32>, Uint<64>]>(
+    [pad(32, "midnight:account:device:v1"), self, pk, epoch, use_counter]);
+}
+
+export pure circuit boot_commitment_with_jubjub(salt: Bytes<32>, pk: JubjubPoint): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, JubjubPoint]>([pad(32, "midnight:account:boot:v1"), salt, pk]);
+}
+
+// MIP-0013 section 5.1: a per-circuit tag, the persistent hash of the ASCII
+// tag zero-padded to 64 bytes.
+pure circuit dst(tag: Bytes<64>): Bytes<32> {
+  return persistentHash<[Bytes<64>]>([tag]);
+}
+
+// MIP-0013 section 4, step 1: consume the acting device's entry and record
+// its successor. An unregistered key, a stale epoch and a wrong counter all
+// fail here identically.
+circuit consume_device_with_jubjub(pk: JubjubPoint, use_counter: Uint<64>): [] {
+  const entry = disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, use_counter));
+  assert(devices.member(entry), "unknown device");
+  devices.remove(entry);
+  devices.insert(disclose(device_entry_with_jubjub(kernel.self(), pk, device_epoch, (use_counter + 1) as Uint<64>)));
+}
+
+// MIP-0013 section 4, step 3, over the challenge `h` of step 2.
+circuit verify_with_jubjub(pk: JubjubPoint, h: Bytes<32>, sig_r: JubjubPoint, sig_s: Field): [] {
+  const c = (h as Field) as JubjubScalar;
+  assert(ecMulGenerator(sig_s as JubjubScalar) == ecAdd(sig_r, ecMul(pk, c)), "invalid signature");
+}
+
+// MIP-0013 section 4, step 4.
+circuit advance_auth(): [] {
+  auth_nonce = (auth_nonce + 1) as Uint<64>;
+  advance_round();
+}
+
+// ── Custody chips (MIP-0012), run after the seam ─────────────────────────────
+
+circuit credit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
+  const balance = unshielded_balances.member(color) ? unshielded_balances.lookup(color) : 0 as Uint<128>;
+  unshielded_balances.insert(color, (balance + amount) as Uint<128>);
+}
+
+// MIP-0012 section 5 and INV-8: checks and debits the mirror, then sends.
+circuit release_unshielded(color: Bytes<32>, amount: Uint<128>, recipient: UserAddress): [] {
+  assert(unshielded_balances.member(color), "insufficient balance");
+  const balance = unshielded_balances.lookup(color);
+  assert(amount <= balance, "insufficient balance");
+  unshielded_balances.insert(color, (balance - amount) as Uint<128>);
+  sendUnshielded(color, amount, right<ContractAddress, UserAddress>(recipient));
+}
+
+circuit append_inbox_entry(entry: Bytes<192>): [] {
+  inbox.insert(inbox_count, entry);
+  inbox_count = (inbox_count + 1) as Uint<64>;
+}
+
+// MIP-0012 section 6.3: the qualified coin comes from the wallet-local coin
+// store, never from ledger state.
+witness held_coin(color: Bytes<32>): QualifiedShieldedCoinInfo;
+
+// The spend itself. What reaches the transaction is the send path's hiding
+// commitments, nullifier and single-bit comparison, which MIP-0012 section
+// 6.1 admits; Compact asks that this be declared.
+circuit send_shielded(coin: QualifiedShieldedCoinInfo, recipient: Either<ZswapCoinPublicKey, ContractAddress>, amount: Uint<128>): ShieldedSendResult {
+  return sendShielded(disclose(coin), disclose(recipient), disclose(amount));
+}
+
+// ── Permissionless (MIP-0012 sections 5 and 6.2; MIP-0013 AUTH-8) ────────────
+
+export circuit deposit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
+  receiveUnshielded(disclose(color), disclose(amount));
+  credit_unshielded(disclose(color), disclose(amount));
+  advance_round();
+}
+
+export circuit deposit_shielded(coin: ShieldedCoinInfo, entry: Bytes<192>): [] {
+  receiveShielded(disclose(coin));
+  append_inbox_entry(disclose(entry));
+  advance_round();
+}
+
+// MIP-0013 section 3: deterministic in the committed key, so it needs no
+// authorisation.
+export circuit activate_initial_device_with_jubjub(pk: JubjubPoint, salt: Bytes<32>): [] {
+  assert(boot_commitment != default<Bytes<32>>, "already activated");
+  assert(boot_commitment_with_jubjub(salt, pk) == boot_commitment, "not the committed key");
+  assert_prime_order_key(pk);
+  devices.insert(disclose(device_entry_with_jubjub(kernel.self(), pk, 0, 0)));
+  device_count = 1;
+  boot_commitment = default<Bytes<32>>;
+  advance_round();
+}
+
+// ── Challenges of the JubJub device arm (MIP-0013 section 5.1) ───────────────
+//
+// [DST, self, sig_r, pk, ...args, ...witness values, auth_nonce, grind_nonce],
+// each tag "midnight:account:auth:v1:<circuit>" without the arm suffix.
+
+export pure circuit challenge_withdraw_unshielded_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<128>, UserAddress, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:withdraw_unshielded")), self, sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>, coin: QualifiedShieldedCoinInfo,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, ZswapCoinPublicKey, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:withdraw_shielded")), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_to_contract_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>, coin: QualifiedShieldedCoinInfo,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, ContractAddress, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:withdraw_shielded_to_contract")), self, sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_add_device_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  new_pk: JubjubPoint,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, JubjubPoint, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:add_device")), self, sig_r, pk, new_pk, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_remove_device_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  entry: Bytes<32>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:remove_device")), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_rotate_enc_key_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  new_key: Bytes<32>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:rotate_enc_key")), self, sig_r, pk, new_key, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_append_inbox_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  entry: Bytes<192>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<192>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:append_inbox")), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
+}
+
+// ── Gated circuits of the JubJub device arm ──────────────────────────────────
+//
+// Each: consume the device entry, verify over its challenge, advance, then the
+// body (MIP-0013 section 4). The authorising material is witness data and is
+// never disclosed.
+
+export circuit withdraw_unshielded_with_jubjub(
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  consume_device_with_jubjub(pk, use_counter);
+  verify_with_jubjub(pk, challenge_withdraw_unshielded_with_jubjub(kernel.self(), sig_r, pk, color, amount, recipient, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  release_unshielded(disclose(color), disclose(amount), disclose(recipient));
+}
+
+export circuit withdraw_shielded_with_jubjub(
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): Maybe<ShieldedCoinInfo> {
+  consume_device_with_jubjub(pk, use_counter);
+  const coin = held_coin(color);
+  verify_with_jubjub(pk, challenge_withdraw_shielded_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  // MIP-0012 section 6.3: sendShielded routes the change back to the contract,
+  // so its change is the surviving coin, returned privately to the caller.
+  return disclose(send_shielded(coin, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
+}
+
+export circuit withdraw_shielded_to_contract_with_jubjub(
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
+  consume_device_with_jubjub(pk, use_counter);
+  const coin = held_coin(color);
+  verify_with_jubjub(pk, challenge_withdraw_shielded_to_contract_with_jubjub(kernel.self(), sig_r, pk, recipient, color, amount, coin, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  const result = send_shielded(coin, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  return disclose([result.sent, result.change]);
+}
+
+// MIP-0013 section 6.
+export circuit add_device_with_jubjub(
+  new_pk: JubjubPoint,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  consume_device_with_jubjub(pk, use_counter);
+  verify_with_jubjub(pk, challenge_add_device_with_jubjub(kernel.self(), sig_r, pk, new_pk, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  assert_prime_order_key(new_pk);
+  const entry = disclose(device_entry_with_jubjub(kernel.self(), new_pk, device_epoch, 0));
+  assert(!devices.member(entry), "device already present");
+  devices.insert(entry);
+  device_count = (device_count + 1) as Uint<8>;
+}
+
+export circuit remove_device_with_jubjub(
+  entry: Bytes<32>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  consume_device_with_jubjub(pk, use_counter);
+  verify_with_jubjub(pk, challenge_remove_device_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  assert(devices.member(disclose(entry)), "unknown device entry");
+  // MIP-0013 AUTH-5: never the last device.
+  assert(device_count > 1, "last device");
+  devices.remove(disclose(entry));
+  device_count = (device_count - 1) as Uint<8>;
+}
+
+// MIP-0012 section 6.7: the one way to change `enc_key`.
+export circuit rotate_enc_key_with_jubjub(
+  new_key: Bytes<32>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  consume_device_with_jubjub(pk, use_counter);
+  verify_with_jubjub(pk, challenge_rotate_enc_key_with_jubjub(kernel.self(), sig_r, pk, new_key, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  enc_key = disclose(new_key);
+}
+
+// MIP-0012 section 6.2: change-coin backfill, gated as it MAY be.
+export circuit append_inbox_with_jubjub(
+  entry: Bytes<192>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  consume_device_with_jubjub(pk, use_counter);
+  verify_with_jubjub(pk, challenge_append_inbox_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  append_inbox_entry(disclose(entry));
+}

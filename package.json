@@ -5,6 +5,8 @@
   "type": "module",
   "description": "Bench on Midnight: agents pay per attempt out of a scoped grant, and the result is written to their identity. First slice: Passport's scoped-grant recipes implemented from the MIP text and checked against their published vectors.",
   "scripts": {
+    "compile": "compact compile +0.34.0 --feature-zkir-v3 contract/Account.compact contract/managed/Account",
+    "pretest": "SKIP_ZK=true compact compile +0.34.0 --feature-zkir-v3 contract/Account.compact contract/managed/Account",
     "test": "node --test 'test/**/*.test.ts'",
     "typecheck": "tsc -p ."
   },
@@ -13,6 +15,11 @@
     "typescript": "6.0.3"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.18",
+    "compactc": "0.34.0"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.19.0",
+    "@openzeppelin/compact-simulator": "0.4.1"
   }
 }
