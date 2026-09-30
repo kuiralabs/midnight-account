@@ -31,6 +31,39 @@ export ledger auth_nonce: Uint<64>;
 // zero) by activation. Non-zero means the account is not yet activated.
 export ledger boot_commitment: Bytes<32>;
 
+// Grants draft section 4.1: the two cells a grant-capable account adds. The
+// record holds no key, origin or scheme; its commitments hide the object,
+// the dApp host and the amount spent.
+export struct GrantScope {
+  op_withdraw_unshielded: Boolean;
+  op_withdraw_shielded: Boolean;
+  op_withdraw_shielded_to_contract: Boolean;
+  read: Boolean;
+  object_commit: Bytes<32>;
+  per_call_cap: Uint<128>;
+  cap: Uint<128>;
+  expires_at: Uint<64>;
+  rp_commit: Bytes<32>;
+  read_pk_hash: Bytes<32>;
+  window_len: Uint<64>;
+  window_cap: Uint<128>;
+}
+
+export struct GrantRecord {
+  epoch: Uint<32>;
+  gen: Uint<32>;
+  issued_at: Uint<64>;
+  nonce: Uint<64>;
+  spent_commit: Bytes<32>;
+  window_start: Uint<64>;
+  window_spent: Uint<128>;
+  active: Boolean;
+  scope: GrantScope;
+}
+
+export ledger grants: Map<Bytes<32>, GrantRecord>;
+export ledger grant_generation: Uint<32>;
+
 constructor(boot: Bytes<32>, account_enc_key: Bytes<32>) {
   assert(boot != default<Bytes<32>>, "boot commitment is zero");
   spec_version = 2;
@@ -531,6 +564,116 @@ circuit remove_device_entry(entry: Bytes<32>): [] {
   device_count = (device_count - 1) as Uint<8>;
 }
 
+// ── Grant lifecycle bodies (grants draft section 7.1), run after the seam ────
+//
+// The device seam has already advanced `auth_nonce` and `round`. Every lookup
+// is dominated by a membership test.
+
+// The plaintext scope `issue_grant` takes (section 4.2), as one value for the
+// circuits that check and record it. The exported circuits keep every field
+// a separate argument: GR-16 makes each an argument of `issue_grant`.
+struct PlaintextScope {
+  op_withdraw_unshielded: Boolean;
+  op_withdraw_shielded: Boolean;
+  op_withdraw_shielded_to_contract: Boolean;
+  read: Boolean;
+  color: Bytes<32>;
+  recipient_kind: Uint<8>;
+  recipient: Bytes<32>;
+  max_coin_value: Uint<128>;
+  rp_id_hash: Bytes<32>;
+  per_call_cap: Uint<128>;
+  cap: Uint<128>;
+  expires_at: Uint<64>;
+  read_pk_hash: Bytes<32>;
+  window_len: Uint<64>;
+  window_cap: Uint<128>;
+  scope_salt: Bytes<32>;
+}
+
+// The digest `issue_grant`'s device challenge covers (section 6.1).
+pure circuit scope_digest_of(p: PlaintextScope): Bytes<32> {
+  return derive_grant_scope_digest(p.scope_salt,
+    p.op_withdraw_unshielded, p.op_withdraw_shielded, p.op_withdraw_shielded_to_contract, p.read,
+    p.color, p.recipient_kind, p.recipient, p.max_coin_value, p.per_call_cap, p.cap, p.expires_at,
+    p.rp_id_hash, p.read_pk_hash, p.window_len, p.window_cap);
+}
+
+// Section 5.1, asserted in the order listed there. Rule 7 makes a read-only
+// grant's object commitment depend on its salt alone.
+pure circuit assert_issue_rules(p: PlaintextScope): [] {
+  const spends = p.op_withdraw_unshielded || p.op_withdraw_shielded || p.op_withdraw_shielded_to_contract;
+  assert(spends || p.read, "empty scope");
+  assert(!(p.op_withdraw_shielded || p.op_withdraw_shielded_to_contract) || p.read, "shielded scope without read");
+  assert(p.per_call_cap <= p.cap, "per-call cap above cap");
+  assert(!spends || (p.cap > 0 && p.max_coin_value >= p.per_call_cap), "spend scope without a usable cap");
+  assert(!p.read || p.read_pk_hash != default<Bytes<32>>, "read scope without read_pk_hash");
+  assert(p.window_len == 0 && p.window_cap == 0, "rate windows are reserved");
+  assert(spends || (p.color == default<Bytes<32>> && p.recipient_kind == 0 && p.recipient == default<Bytes<32>>
+                    && p.max_coin_value == 0 && p.per_call_cap == 0 && p.cap == 0),
+         "read-only scope with an object");
+}
+
+circuit issue_grant_body(grant_id: Bytes<32>, p: PlaintextScope): [] {
+  const id = disclose(grant_id);
+  // Issue over an absent id, a tombstone or an inert record; expiry is not
+  // evaluated, so an expired but unrevoked record is still live here.
+  if (grants.member(id)) {
+    const old = grants.lookup(id);
+    assert(!old.active || old.epoch != device_epoch || old.gen != grant_generation, "grant already active");
+  }
+  assert_issue_rules(p);
+  grants.insert(id, GrantRecord {
+    epoch: device_epoch,
+    gen: grant_generation,
+    issued_at: auth_nonce,
+    nonce: 0,
+    spent_commit: disclose(derive_grant_spent_commit(p.scope_salt, 0)),
+    window_start: 0,
+    window_spent: 0,
+    active: true,
+    scope: GrantScope {
+      op_withdraw_unshielded: disclose(p.op_withdraw_unshielded),
+      op_withdraw_shielded: disclose(p.op_withdraw_shielded),
+      op_withdraw_shielded_to_contract: disclose(p.op_withdraw_shielded_to_contract),
+      read: disclose(p.read),
+      object_commit: disclose(derive_grant_object_commit(p.scope_salt, p.color, p.recipient_kind, p.recipient, p.max_coin_value)),
+      per_call_cap: disclose(p.per_call_cap),
+      cap: disclose(p.cap),
+      expires_at: disclose(p.expires_at),
+      rp_commit: disclose(derive_grant_rp_commit(p.scope_salt, p.rp_id_hash)),
+      read_pk_hash: disclose(p.read_pk_hash),
+      window_len: disclose(p.window_len),
+      window_cap: disclose(p.window_cap)
+    }
+  });
+}
+
+circuit revoke_grant_body(grant_id: Bytes<32>): [] {
+  const id = disclose(grant_id);
+  assert(grants.member(id), "unknown grant");
+  const g = grants.lookup(id);
+  assert(g.active, "grant not live");
+  grants.insert(id, GrantRecord {
+    epoch: g.epoch,
+    gen: g.gen,
+    issued_at: g.issued_at,
+    nonce: g.nonce,
+    spent_commit: g.spent_commit,
+    window_start: g.window_start,
+    window_spent: g.window_spent,
+    active: false,
+    scope: g.scope
+  });
+}
+
+// The generation bump is the safety; clearing the map is the state relief the
+// draft permits and the reference performs.
+circuit revoke_all_grants_body(): [] {
+  grant_generation = (grant_generation + 1) as Uint<32>;
+  grants.resetToDefault();
+}
+
 // ── Permissionless (MIP-0012 sections 5 and 6.2; MIP-0013 AUTH-8) ────────────
 
 export circuit deposit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
@@ -769,6 +912,43 @@ export circuit append_inbox_with_jubjub(
   append_inbox_entry(disclose(entry));
 }
 
+// ── Grant lifecycle on the JubJub device arm (grants draft section 6.1) ──────
+
+export circuit issue_grant_with_jubjub(
+  grant_id: Bytes<32>,
+  op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
+  color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>, rp_id_hash: Bytes<32>,
+  per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>, read_pk_hash: Bytes<32>,
+  window_len: Uint<64>, window_cap: Uint<128>, scope_salt: Bytes<32>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  const p = PlaintextScope {
+    op_withdraw_unshielded: op_withdraw_unshielded, op_withdraw_shielded: op_withdraw_shielded,
+    op_withdraw_shielded_to_contract: op_withdraw_shielded_to_contract, read: read,
+    color: color, recipient_kind: recipient_kind, recipient: recipient, max_coin_value: max_coin_value,
+    rp_id_hash: rp_id_hash, per_call_cap: per_call_cap, cap: cap, expires_at: expires_at,
+    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, scope_salt: scope_salt
+  };
+  authorise_with_jubjub(pk, use_counter,
+    challenge_issue_grant_with_jubjub(kernel.self(), sig_r, pk, grant_id, scope_digest_of(p), auth_nonce, grind_nonce), sig_r, sig_s);
+  issue_grant_body(grant_id, p);
+}
+
+export circuit revoke_grant_with_jubjub(
+  grant_id: Bytes<32>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  authorise_with_jubjub(pk, use_counter, challenge_revoke_grant_with_jubjub(kernel.self(), sig_r, pk, grant_id, auth_nonce, grind_nonce), sig_r, sig_s);
+  revoke_grant_body(grant_id);
+}
+
+export circuit revoke_all_grants_with_jubjub(
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  authorise_with_jubjub(pk, use_counter, challenge_revoke_all_grants_with_jubjub(kernel.self(), sig_r, pk, auth_nonce, grind_nonce), sig_r, sig_s);
+  revoke_all_grants_body();
+}
+
 // ── Gated circuits of the k1 device arm (schemes draft section 4.2) ──────────
 //
 // ABI: (...args, pk: Secp256k1Point, use_counter: Uint<64>,
@@ -838,4 +1018,43 @@ export circuit append_inbox_with_k256(
   const [x, y] = k1_coordinates(pk);
   authorise_with_k256(pk, x, y, use_counter, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   append_inbox_entry(disclose(entry));
+}
+
+// ── Grant lifecycle on the k1 device arm (grants draft section 6.1) ──────────
+
+export circuit issue_grant_with_k256(
+  grant_id: Bytes<32>,
+  op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
+  color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>, rp_id_hash: Bytes<32>,
+  per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>, read_pk_hash: Bytes<32>,
+  window_len: Uint<64>, window_cap: Uint<128>, scope_salt: Bytes<32>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  const p = PlaintextScope {
+    op_withdraw_unshielded: op_withdraw_unshielded, op_withdraw_shielded: op_withdraw_shielded,
+    op_withdraw_shielded_to_contract: op_withdraw_shielded_to_contract, read: read,
+    color: color, recipient_kind: recipient_kind, recipient: recipient, max_coin_value: max_coin_value,
+    rp_id_hash: rp_id_hash, per_call_cap: per_call_cap, cap: cap, expires_at: expires_at,
+    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, scope_salt: scope_salt
+  };
+  authorise_with_k256(pk, x, y, use_counter, challenge_issue_grant_with_k256(kernel.self(), x, y, grant_id, scope_digest_of(p), auth_nonce), sig);
+  issue_grant_body(grant_id, p);
+}
+
+export circuit revoke_grant_with_k256(
+  grant_id: Bytes<32>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  authorise_with_k256(pk, x, y, use_counter, challenge_revoke_grant_with_k256(kernel.self(), x, y, grant_id, auth_nonce), sig);
+  revoke_grant_body(grant_id);
+}
+
+export circuit revoke_all_grants_with_k256(
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  authorise_with_k256(pk, x, y, use_counter, challenge_revoke_all_grants_with_k256(kernel.self(), x, y, auth_nonce), sig);
+  revoke_all_grants_body();
 }
