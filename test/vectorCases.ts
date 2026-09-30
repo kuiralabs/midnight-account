@@ -10,11 +10,14 @@ import {
   LIFECYCLE_CIRCUITS,
   RECIPIENT_KINDS,
   type Arm,
+  type Bytes32,
   type Envelope,
   type GrantCall,
   type GrantKey,
   type GrantObject,
   type GrantOperation,
+  type GrantRecord,
+  type GrantScope,
   type LifecycleCall,
   type LifecycleCircuit,
   type Point,
@@ -191,54 +194,91 @@ const challengeCircuitOf = (circuit: string): ChallengeCircuit => {
   return armCircuit;
 };
 
-// A challenge's preimage as a function of who signs it, so a caller can vary
-// the signer (the grinding nonce, say) over otherwise fixed arguments.
-const challengeFor = (challenge: ChallengeCircuit, args: Args): ((signer: Signer) => Uint8Array) => {
+// One vector, read into the recipe's own types. Both the recipes and the
+// compiled contract are evaluated from this, so they are fed the same values.
+export type ParsedVector =
+  | { readonly kind: 'grant_id'; readonly self: Bytes32; readonly key: GrantKey; readonly originHash: Bytes32; readonly slot: number }
+  | { readonly kind: 'object_commit'; readonly salt: Bytes32; readonly object: GrantObject }
+  | { readonly kind: 'spent_commit'; readonly salt: Bytes32; readonly spent: bigint }
+  | { readonly kind: 'rp_commit'; readonly salt: Bytes32; readonly rpIdHash: Bytes32 }
+  | { readonly kind: 'scope_digest'; readonly scope: GrantScope }
+  | { readonly kind: 'envelope_digest'; readonly envelope: Envelope; readonly h: Bytes32 }
+  | { readonly kind: 'grant_challenge'; readonly self: Bytes32; readonly signer: Signer; readonly grant: GrantRecord; readonly call: GrantCall }
+  | { readonly kind: 'device_challenge'; readonly self: Bytes32; readonly signer: Signer; readonly call: LifecycleCall; readonly authNonce: bigint };
+
+type Challenge = Extract<ParsedVector, { readonly kind: 'grant_challenge' | 'device_challenge' }>;
+
+const parseChallenge = (challenge: ChallengeCircuit, args: Args): Challenge => {
   const self = hex(args, 'self');
+  const signer = signerOf(challenge.arm, args);
   if (challenge.kind === 'grant') {
     const grant = { grantId: hex(args, 'grant_id'), issuedAt: int(args, 'issued_at'), nonce: int(args, 'nonce') };
-    const call = grantCallOf(challenge.operation, args);
-    return (signer) => grantChallengePreimage(self, signer, grant, call);
+    return { kind: 'grant_challenge', self, signer, grant, call: grantCallOf(challenge.operation, args) };
   }
-  const call = lifecycleCallOf(challenge.circuit, args);
-  const authNonce = int(args, 'auth_nonce');
-  return (signer) => deviceChallengePreimage(self, signer, call, authNonce);
+  return { kind: 'device_challenge', self, signer, call: lifecycleCallOf(challenge.circuit, args), authNonce: int(args, 'auth_nonce') };
 };
 
-export const preimageFor = ({ circuit, args }: Vector): Uint8Array => {
+export const parseVector = ({ circuit, args }: Pick<Vector, 'circuit' | 'args'>): ParsedVector => {
   switch (circuit) {
     case 'derive_grant_object_commit':
-      return objectCommitPreimage(hex(args, 'scope_salt'), objectOf(args));
+      return { kind: 'object_commit', salt: hex(args, 'scope_salt'), object: objectOf(args) };
     case 'derive_grant_spent_commit':
-      return spentCommitPreimage(hex(args, 'scope_salt'), int(args, 'spent'));
+      return { kind: 'spent_commit', salt: hex(args, 'scope_salt'), spent: int(args, 'spent') };
     case 'derive_grant_rp_commit':
-      return rpCommitPreimage(hex(args, 'scope_salt'), hex(args, 'rp_id_hash'));
+      return { kind: 'rp_commit', salt: hex(args, 'scope_salt'), rpIdHash: hex(args, 'rp_id_hash') };
     case 'derive_grant_scope_digest':
-      return scopeDigestPreimage({
-        salt: hex(args, 'scope_salt'),
-        withdrawUnshielded: bool(args, 'op_withdraw_unshielded'),
-        withdrawShielded: bool(args, 'op_withdraw_shielded'),
-        withdrawShieldedToContract: bool(args, 'op_withdraw_shielded_to_contract'),
-        read: bool(args, 'read'),
-        object: objectOf(args),
-        perCallCap: int(args, 'per_call_cap'),
-        cap: int(args, 'cap'),
-        expiresAt: int(args, 'expires_at'),
-        rpIdHash: hex(args, 'rp_id_hash'),
-        readPkHash: hex(args, 'read_pk_hash'),
-        windowLen: int(args, 'window_len'),
-        windowCap: int(args, 'window_cap'),
-      });
+      return {
+        kind: 'scope_digest',
+        scope: {
+          salt: hex(args, 'scope_salt'),
+          withdrawUnshielded: bool(args, 'op_withdraw_unshielded'),
+          withdrawShielded: bool(args, 'op_withdraw_shielded'),
+          withdrawShieldedToContract: bool(args, 'op_withdraw_shielded_to_contract'),
+          read: bool(args, 'read'),
+          object: objectOf(args),
+          perCallCap: int(args, 'per_call_cap'),
+          cap: int(args, 'cap'),
+          expiresAt: int(args, 'expires_at'),
+          rpIdHash: hex(args, 'rp_id_hash'),
+          readPkHash: hex(args, 'read_pk_hash'),
+          windowLen: int(args, 'window_len'),
+          windowCap: int(args, 'window_cap'),
+        },
+      };
     case 'envelope_digest':
-      return envelopeMessage(envelopeOf(args), hex(args, 'challenge'));
+      return { kind: 'envelope_digest', envelope: envelopeOf(args), h: hex(args, 'challenge') };
   }
   const armCircuit = armCircuitOf(circuit);
   if (armCircuit === undefined) throw new Error(`no recipe for circuit ${circuit}`);
   if (armCircuit.kind === 'grant_id') {
-    return grantIdPreimage(hex(args, 'self'), grantKeyOf(armCircuit.arm, args), hex(args, 'origin_hash'), smallInt(args, 'slot'));
+    return { kind: 'grant_id', self: hex(args, 'self'), key: grantKeyOf(armCircuit.arm, args), originHash: hex(args, 'origin_hash'), slot: smallInt(args, 'slot') };
   }
-  return challengeFor(armCircuit, args)(signerOf(armCircuit.arm, args));
+  return parseChallenge(armCircuit, args);
 };
+
+// The preimage the text's recipe gives for a parsed vector.
+export const recipePreimage = (parsed: ParsedVector): Uint8Array => {
+  switch (parsed.kind) {
+    case 'grant_id':
+      return grantIdPreimage(parsed.self, parsed.key, parsed.originHash, parsed.slot);
+    case 'object_commit':
+      return objectCommitPreimage(parsed.salt, parsed.object);
+    case 'spent_commit':
+      return spentCommitPreimage(parsed.salt, parsed.spent);
+    case 'rp_commit':
+      return rpCommitPreimage(parsed.salt, parsed.rpIdHash);
+    case 'scope_digest':
+      return scopeDigestPreimage(parsed.scope);
+    case 'envelope_digest':
+      return envelopeMessage(parsed.envelope, parsed.h);
+    case 'grant_challenge':
+      return grantChallengePreimage(parsed.self, parsed.signer, parsed.grant, parsed.call);
+    case 'device_challenge':
+      return deviceChallengePreimage(parsed.self, parsed.signer, parsed.call, parsed.authNonce);
+  }
+};
+
+export const preimageFor = (vector: Vector): Uint8Array => recipePreimage(parseVector(vector));
 
 // The domain tag the text's naming rule gives for a challenge circuit.
 export const dstTagFor = ({ circuit }: Vector): string => {
@@ -286,18 +326,17 @@ export type JubjubSignatureCase = {
 
 export const jubjubSignatureCase = (signature: Args): JubjubSignatureCase => {
   const v1 = armed(signature, 'v1');
-  const challenge = challengeCircuitOf(text(v1, 'circuit'));
-  if (challenge.arm !== 'v1') throw new Error(`signature circuit is not on the v1 arm`);
-  const args = record(v1, 'args');
-  const signer = v1SignerOf(args);
+  const signs = parseVector({ circuit: text(v1, 'circuit'), args: record(v1, 'args') });
+  if (signs.kind !== 'grant_challenge' && signs.kind !== 'device_challenge') throw new Error('the signature does not sign a challenge');
+  const { signer } = signs;
+  if (signer.arm !== 'v1') throw new Error('signature circuit is not on the v1 arm');
   if (signer.grindNonce !== int(v1, 'grind_nonce')) throw new Error('signature and its arguments disagree on grind_nonce');
-  const preimage = challengeFor(challenge, args);
   return {
     challenge: hex(v1, 'challenge'),
     sk: int(v1, 'sk'),
     nonceScalar: int(v1, 'nonce_scalar'),
     sigLe: text(v1, 'sig_le'),
     signer,
-    challengeAt: (grindNonce) => preimage({ ...signer, grindNonce }),
+    challengeAt: (grindNonce) => recipePreimage({ ...signs, signer: { ...signer, grindNonce } }),
   };
 };

@@ -133,6 +133,177 @@ circuit verify_with_k256(pk: Secp256k1Point, h: Bytes<32>, sig: Secp256k1EcdsaSi
   assert(secp256k1EcdsaVerify(h, sig, pk), "invalid signature");
 }
 
+// ── Scoped grants: identity and commitments (grants draft 3.1, 4.3 to 4.5) ───
+//
+// Every preimage is a tuple of fixed-width byte atoms, so each is SHA-256 of
+// the raw concatenation and a dApp or grantee recomputes it with plain SHA-256.
+// Tags here are raw 32-byte pads used as tuple elements.
+
+export pure circuit derive_grant_id_with_k256(
+  self: ContractAddress, pk: Secp256k1Point, envelope: Uint<8>, origin_hash: Bytes<32>, slot: Uint<8>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<8>, Bytes<32>, Uint<8>]>(
+    [pad(32, "midnight:account:grant:id:k1:v1"), self, secp256k1PointX(pk) as Bytes<32>, secp256k1PointY(pk) as Bytes<32>, envelope, origin_hash, slot]);
+}
+
+// The JubjubPoint element is its two coordinates, 64 bytes (section 3.4).
+export pure circuit derive_grant_id_with_jubjub(
+  self: ContractAddress, pk: JubjubPoint, origin_hash: Bytes<32>, slot: Uint<8>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, Bytes<32>, Uint<8>]>(
+    [pad(32, "midnight:account:grant:id:v1"), self, pk, origin_hash, slot]);
+}
+
+export pure circuit derive_grant_object_commit(
+  scope_salt: Bytes<32>, color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Uint<8>, Bytes<32>, Uint<128>]>(
+    [pad(32, "midnight:account:grant:obj:v1"), scope_salt, color, recipient_kind, recipient, max_coin_value]);
+}
+
+export pure circuit derive_grant_spent_commit(scope_salt: Bytes<32>, spent: Uint<128>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Uint<128>]>([pad(32, "midnight:account:grant:spent:v1"), scope_salt, spent]);
+}
+
+export pure circuit derive_grant_rp_commit(scope_salt: Bytes<32>, rp_id_hash: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:grant:rp:v1"), scope_salt, rp_id_hash]);
+}
+
+// The single element of `issue_grant`'s device challenge that covers the whole
+// plaintext scope (section 4.5); a Boolean is one byte.
+export pure circuit derive_grant_scope_digest(
+  scope_salt: Bytes<32>,
+  op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
+  color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>,
+  per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>,
+  rp_id_hash: Bytes<32>, read_pk_hash: Bytes<32>, window_len: Uint<64>, window_cap: Uint<128>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Boolean, Boolean, Boolean, Boolean, Bytes<32>, Uint<8>, Bytes<32>, Uint<128>, Uint<128>, Uint<128>, Uint<64>, Bytes<32>, Bytes<32>, Uint<64>, Uint<128>]>(
+    [pad(32, "midnight:account:grant:scope:v1"), scope_salt,
+     op_withdraw_unshielded, op_withdraw_shielded, op_withdraw_shielded_to_contract, read,
+     color, recipient_kind, recipient, max_coin_value, per_call_cap, cap, expires_at,
+     rp_id_hash, read_pk_hash, window_len, window_cap]);
+}
+
+// Section 3.1: the k1 grantee's digest selector. Both digests are computed on
+// every call, so the envelope does not change the circuit's shape.
+export pure circuit envelope_digest(envelope: Uint<8>, h: Bytes<32>): Bytes<32> {
+  const plain = persistentHash<[Bytes<32>]>([h]);
+  const prefixed = persistentHash<[Bytes<27>, Bytes<32>]>([pad(27, "midnight_signed_message:32:"), h]);
+  return envelope == 0 ? plain : prefixed;
+}
+
+// ── Scoped grants: grant challenges (section 6.3) ────────────────────────────
+//
+// ECDSA arm: [DST, self, x, y, grant_id, issued_at, ...args, ...witness values,
+// nonce]. JubJub arm: [DST, self, sig_r, pk, grant_id, issued_at, ...args,
+// ...witness values, nonce, grind_nonce]. Tags
+// "midnight:account:grant:auth:<marker>v1:<operation>", hashed from a 64-byte
+// pad; the recipient is its `bytes`.
+
+export pure circuit challenge_withdraw_unshielded_with_grant_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, issued_at: Uint<64>,
+  color: Bytes<32>, amount: Uint<128>, recipient: Bytes<32>,
+  nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_unshielded")), self, x, y, grant_id, issued_at, color, amount, recipient, nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_with_grant_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, issued_at: Uint<64>,
+  recipient: Bytes<32>, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  coin: QualifiedShieldedCoinInfo, nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_shielded")), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_to_contract_with_grant_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, issued_at: Uint<64>,
+  recipient: Bytes<32>, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  coin: QualifiedShieldedCoinInfo, nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:k1:v1:withdraw_shielded_to_contract")), self, x, y, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce]);
+}
+
+export pure circuit challenge_withdraw_unshielded_with_grant_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>, issued_at: Uint<64>,
+  color: Bytes<32>, amount: Uint<128>, recipient: Bytes<32>,
+  nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Uint<128>, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_unshielded")), self, sig_r, pk, grant_id, issued_at, color, amount, recipient, nonce, grind_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_with_grant_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>, issued_at: Uint<64>,
+  recipient: Bytes<32>, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  coin: QualifiedShieldedCoinInfo, nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_shielded")), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_to_contract_with_grant_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>, issued_at: Uint<64>,
+  recipient: Bytes<32>, color: Bytes<32>, amount: Uint<128>, change_entry: Bytes<192>, enc_pk: Bytes<32>,
+  coin: QualifiedShieldedCoinInfo, nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Bytes<32>, Bytes<32>, Uint<128>, Bytes<192>, Bytes<32>, QualifiedShieldedCoinInfo, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:grant:auth:v1:withdraw_shielded_to_contract")), self, sig_r, pk, grant_id, issued_at, recipient, color, amount, change_entry, enc_pk, coin, nonce, grind_nonce]);
+}
+
+// ── Scoped grants: lifecycle challenges (section 6.1) ────────────────────────
+//
+// The existing device families; `issue_grant` covers [grant_id, scope_digest].
+
+export pure circuit challenge_issue_grant_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, scope_digest: Bytes<32>, auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:issue_grant")), self, x, y, grant_id, scope_digest, auth_nonce]);
+}
+
+export pure circuit challenge_revoke_grant_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, grant_id: Bytes<32>, auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:revoke_grant")), self, x, y, grant_id, auth_nonce]);
+}
+
+export pure circuit challenge_revoke_all_grants_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>, auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:revoke_all_grants")), self, x, y, auth_nonce]);
+}
+
+export pure circuit challenge_issue_grant_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>, scope_digest: Bytes<32>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:issue_grant")), self, sig_r, pk, grant_id, scope_digest, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_revoke_grant_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint, grant_id: Bytes<32>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Bytes<32>, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:revoke_grant")), self, sig_r, pk, grant_id, auth_nonce, grind_nonce]);
+}
+
+export pure circuit challenge_revoke_all_grants_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Uint<64>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:v1:revoke_all_grants")), self, sig_r, pk, auth_nonce, grind_nonce]);
+}
+
 // ── Custody chips (MIP-0012), run after the seam ─────────────────────────────
 
 circuit credit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
