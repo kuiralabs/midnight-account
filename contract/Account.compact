@@ -94,6 +94,45 @@ circuit advance_auth(): [] {
   advance_round();
 }
 
+// ── secp256k1 device keys (signature-schemes draft section 4) ───────────────
+//
+// The k1 arm binds a key as its two little-endian 32-byte affine coordinates
+// (schemes draft 2.2), never as the compiler's point encoding, which also
+// carries the identity flag. The identity has no coordinates to extract, so it
+// is refused first; (0, 0) with the flag cleared is the other encoding of the
+// point at infinity (grants draft section 3.3).
+
+circuit k1_coordinates(pk: Secp256k1Point): [Bytes<32>, Bytes<32>] {
+  assert(pk != default<Secp256k1Point>, "key is the point at infinity");
+  const x = secp256k1PointX(pk) as Bytes<32>;
+  const y = secp256k1PointY(pk) as Bytes<32>;
+  assert(x != default<Bytes<32>> || y != default<Bytes<32>>, "key is the point at infinity");
+  return [x, y];
+}
+
+export pure circuit device_entry_with_k256(self: ContractAddress, x: Bytes<32>, y: Bytes<32>, epoch: Uint<32>, use_counter: Uint<64>): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<32>, Uint<64>]>(
+    [pad(32, "midnight:account:device:k1:v1"), self, x, y, epoch, use_counter]);
+}
+
+export pure circuit boot_commitment_with_k256(salt: Bytes<32>, x: Bytes<32>, y: Bytes<32>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:boot:k1:v1"), salt, x, y]);
+}
+
+circuit consume_device_with_k256(x: Bytes<32>, y: Bytes<32>, use_counter: Uint<64>): [] {
+  const entry = disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, use_counter));
+  assert(devices.member(entry), "unknown device");
+  devices.remove(entry);
+  devices.insert(disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, (use_counter + 1) as Uint<64>)));
+}
+
+// Schemes draft 2.2 and 4.2: ECDSA verification interprets the 32-byte
+// challenge itself as the digest; `secp256k1EcdsaVerify` takes it pre-hashed
+// and accepts both forms of `s`.
+circuit verify_with_k256(pk: Secp256k1Point, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+  assert(secp256k1EcdsaVerify(h, sig, pk), "invalid signature");
+}
+
 // ── Custody chips (MIP-0012), run after the seam ─────────────────────────────
 
 circuit credit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
@@ -126,6 +165,41 @@ circuit send_shielded(coin: QualifiedShieldedCoinInfo, recipient: Either<ZswapCo
   return sendShielded(disclose(coin), disclose(recipient), disclose(amount));
 }
 
+// ── Device lifecycle bodies (MIP-0013 sections 3 and 6), run after the seam ─
+
+// Activation is deterministic in the committed key, so it needs no
+// authorisation; the entry is the committed key's at epoch 0, counter 0.
+circuit assert_dormant(): [] {
+  assert(boot_commitment != default<Bytes<32>>, "already activated");
+}
+
+circuit install_initial_device(entry: Bytes<32>): [] {
+  devices.insert(disclose(entry));
+  device_count = 1;
+  boot_commitment = default<Bytes<32>>;
+  advance_round();
+}
+
+// Every arm enrols a JubJub key, the scheme MIP-0013's `add_device(new_pk:
+// JubjubPoint)` names: the schemes draft keeps each operation and varies only
+// its gate (2.1), and leaving the interim k1 scheme is enrolling another
+// scheme's key through a k1-gated add_device (4.1).
+circuit add_jubjub_device(new_pk: JubjubPoint): [] {
+  assert_prime_order_key(new_pk);
+  const entry = disclose(device_entry_with_jubjub(kernel.self(), new_pk, device_epoch, 0));
+  assert(!devices.member(entry), "device already present");
+  devices.insert(entry);
+  device_count = (device_count + 1) as Uint<8>;
+}
+
+circuit remove_device_entry(entry: Bytes<32>): [] {
+  assert(devices.member(entry), "unknown device entry");
+  // MIP-0013 AUTH-5: never the last device.
+  assert(device_count > 1, "last device");
+  devices.remove(entry);
+  device_count = (device_count - 1) as Uint<8>;
+}
+
 // ── Permissionless (MIP-0012 sections 5 and 6.2; MIP-0013 AUTH-8) ────────────
 
 export circuit deposit_unshielded(color: Bytes<32>, amount: Uint<128>): [] {
@@ -140,16 +214,20 @@ export circuit deposit_shielded(coin: ShieldedCoinInfo, entry: Bytes<192>): [] {
   advance_round();
 }
 
-// MIP-0013 section 3: deterministic in the committed key, so it needs no
-// authorisation.
 export circuit activate_initial_device_with_jubjub(pk: JubjubPoint, salt: Bytes<32>): [] {
-  assert(boot_commitment != default<Bytes<32>>, "already activated");
+  assert_dormant();
   assert(boot_commitment_with_jubjub(salt, pk) == boot_commitment, "not the committed key");
   assert_prime_order_key(pk);
-  devices.insert(disclose(device_entry_with_jubjub(kernel.self(), pk, 0, 0)));
-  device_count = 1;
-  boot_commitment = default<Bytes<32>>;
-  advance_round();
+  install_initial_device(device_entry_with_jubjub(kernel.self(), pk, 0, 0));
+}
+
+// No signature is checked here, so the key arrives as the two coordinates the
+// commitment binds, its wire form, without the cost of decoding a point.
+export circuit activate_initial_device_with_k256(x: Bytes<32>, y: Bytes<32>, salt: Bytes<32>): [] {
+  assert_dormant();
+  assert(x != default<Bytes<32>> || y != default<Bytes<32>>, "key is the point at infinity");
+  assert(boot_commitment_with_k256(salt, x, y) == boot_commitment, "not the committed key");
+  install_initial_device(device_entry_with_k256(kernel.self(), x, y, 0, 0));
 }
 
 // ── Challenges of the JubJub device arm (MIP-0013 section 5.1) ───────────────
@@ -220,6 +298,75 @@ export pure circuit challenge_append_inbox_with_jubjub(
     [dst(pad(64, "midnight:account:auth:v1:append_inbox")), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
 }
 
+// ── Challenges of the k1 device arm (schemes draft section 2.2) ──────────────
+//
+// [DST, self, x, y, ...args, ...witness values, auth_nonce]: no signature
+// material (SIG-3) and no grinding, each tag
+// "midnight:account:auth:k1:v1:<circuit>".
+
+export pure circuit challenge_withdraw_unshielded_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<128>, UserAddress, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_unshielded")), self, x, y, color, amount, recipient, auth_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>, coin: QualifiedShieldedCoinInfo,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, ZswapCoinPublicKey, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_shielded")), self, x, y, recipient, color, amount, coin, auth_nonce]);
+}
+
+export pure circuit challenge_withdraw_shielded_to_contract_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>, coin: QualifiedShieldedCoinInfo,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, ContractAddress, Bytes<32>, Uint<128>, QualifiedShieldedCoinInfo, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:withdraw_shielded_to_contract")), self, x, y, recipient, color, amount, coin, auth_nonce]);
+}
+
+export pure circuit challenge_add_device_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  new_pk: JubjubPoint,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, JubjubPoint, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:add_device")), self, x, y, new_pk, auth_nonce]);
+}
+
+export pure circuit challenge_remove_device_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  entry: Bytes<32>,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:remove_device")), self, x, y, entry, auth_nonce]);
+}
+
+export pure circuit challenge_rotate_enc_key_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  new_key: Bytes<32>,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:rotate_enc_key")), self, x, y, new_key, auth_nonce]);
+}
+
+export pure circuit challenge_append_inbox_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  entry: Bytes<192>,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<192>, Uint<64>]>(
+    [dst(pad(64, "midnight:account:auth:k1:v1:append_inbox")), self, x, y, entry, auth_nonce]);
+}
+
 // ── Gated circuits of the JubJub device arm ──────────────────────────────────
 //
 // Each: consume the device entry, verify over its challenge, advance, then the
@@ -261,7 +408,6 @@ export circuit withdraw_shielded_to_contract_with_jubjub(
   return disclose([result.sent, result.change]);
 }
 
-// MIP-0013 section 6.
 export circuit add_device_with_jubjub(
   new_pk: JubjubPoint,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
@@ -269,11 +415,7 @@ export circuit add_device_with_jubjub(
   consume_device_with_jubjub(pk, use_counter);
   verify_with_jubjub(pk, challenge_add_device_with_jubjub(kernel.self(), sig_r, pk, new_pk, auth_nonce, grind_nonce), sig_r, sig_s);
   advance_auth();
-  assert_prime_order_key(new_pk);
-  const entry = disclose(device_entry_with_jubjub(kernel.self(), new_pk, device_epoch, 0));
-  assert(!devices.member(entry), "device already present");
-  devices.insert(entry);
-  device_count = (device_count + 1) as Uint<8>;
+  add_jubjub_device(new_pk);
 }
 
 export circuit remove_device_with_jubjub(
@@ -283,11 +425,7 @@ export circuit remove_device_with_jubjub(
   consume_device_with_jubjub(pk, use_counter);
   verify_with_jubjub(pk, challenge_remove_device_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
   advance_auth();
-  assert(devices.member(disclose(entry)), "unknown device entry");
-  // MIP-0013 AUTH-5: never the last device.
-  assert(device_count > 1, "last device");
-  devices.remove(disclose(entry));
-  device_count = (device_count - 1) as Uint<8>;
+  remove_device_entry(disclose(entry));
 }
 
 // MIP-0012 section 6.7: the one way to change `enc_key`.
@@ -308,6 +446,91 @@ export circuit append_inbox_with_jubjub(
 ): [] {
   consume_device_with_jubjub(pk, use_counter);
   verify_with_jubjub(pk, challenge_append_inbox_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
+  advance_auth();
+  append_inbox_entry(disclose(entry));
+}
+
+// ── Gated circuits of the k1 device arm (schemes draft section 4.2) ──────────
+//
+// ABI: (...args, pk: Secp256k1Point, use_counter: Uint<64>,
+// sig: Secp256k1EcdsaSignature), in MIP-0013's gate order.
+
+export circuit withdraw_unshielded_with_k256(
+  color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  verify_with_k256(pk, challenge_withdraw_unshielded_with_k256(kernel.self(), x, y, color, amount, recipient, auth_nonce), sig);
+  advance_auth();
+  release_unshielded(disclose(color), disclose(amount), disclose(recipient));
+}
+
+export circuit withdraw_shielded_with_k256(
+  recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): Maybe<ShieldedCoinInfo> {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  const coin = held_coin(color);
+  verify_with_k256(pk, challenge_withdraw_shielded_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  advance_auth();
+  return disclose(send_shielded(coin, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
+}
+
+export circuit withdraw_shielded_to_contract_with_k256(
+  recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  const coin = held_coin(color);
+  verify_with_k256(pk, challenge_withdraw_shielded_to_contract_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  advance_auth();
+  const result = send_shielded(coin, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
+  return disclose([result.sent, result.change]);
+}
+
+export circuit add_device_with_k256(
+  new_pk: JubjubPoint,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  verify_with_k256(pk, challenge_add_device_with_k256(kernel.self(), x, y, new_pk, auth_nonce), sig);
+  advance_auth();
+  add_jubjub_device(new_pk);
+}
+
+export circuit remove_device_with_k256(
+  entry: Bytes<32>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  verify_with_k256(pk, challenge_remove_device_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
+  advance_auth();
+  remove_device_entry(disclose(entry));
+}
+
+export circuit rotate_enc_key_with_k256(
+  new_key: Bytes<32>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  verify_with_k256(pk, challenge_rotate_enc_key_with_k256(kernel.self(), x, y, new_key, auth_nonce), sig);
+  advance_auth();
+  enc_key = disclose(new_key);
+}
+
+export circuit append_inbox_with_k256(
+  entry: Bytes<192>,
+  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  consume_device_with_k256(x, y, use_counter);
+  verify_with_k256(pk, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   advance_auth();
   append_inbox_entry(disclose(entry));
 }

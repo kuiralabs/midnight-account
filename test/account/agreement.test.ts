@@ -1,6 +1,6 @@
 // The compiled contract's exported derivations against the TypeScript
-// recipes, on random inputs: every device challenge of the JubJub arm, the
-// device entry and the boot commitment. The recipes are the ones Passport's
+// recipes, on random inputs: every device challenge of both device arms, the
+// device entries and the boot commitments. The recipes are the ones Passport's
 // vectors pin (test/vectors.test.ts), so a match here is a three-way one.
 
 import assert from 'node:assert/strict';
@@ -13,6 +13,9 @@ import {
   deviceChallengePreimage,
   deviceEntryPreimage,
   hexOf,
+  k1PublicKey,
+  k1SecretKey,
+  pointElement,
   sha256,
   v1PublicKey,
   v1SecretKey,
@@ -81,6 +84,55 @@ describe('compiled derivations equal the recipes (JubJub device arm)', () => {
   for (const [name, compiled, call] of cases) {
     it(`challenge_${name}_with_jubjub`, () => {
       assert.equal(hexOf(compiled()), recipe(call));
+    });
+  }
+});
+
+describe('compiled derivations equal the recipes (k1 device arm)', () => {
+  const k1pk = k1PublicKey(k1SecretKey());
+  const element = pointElement(k1pk);
+  const [x, y] = [element.subarray(0, 32), element.subarray(32)];
+  const k1Recipe = (call: DeviceCall): string => hexOf(sha256(deviceChallengePreimage(self, { arm: 'k1', pk: k1pk }, call, authNonce)));
+
+  it('device entry', () => {
+    const epoch = uint(32);
+    const counter = uint(64);
+    assert.equal(hexOf(pureCircuits.device_entry_with_k256(address, x, y, epoch, counter)), hexOf(sha256(deviceEntryPreimage(self, 'k1', k1pk, epoch, counter))));
+  });
+
+  it('boot commitment', () => {
+    const salt = bytes(32);
+    assert.equal(hexOf(pureCircuits.boot_commitment_with_k256(salt, x, y)), hexOf(sha256(bootCommitmentPreimage('k1', salt, k1pk))));
+  });
+
+  const [color, amount, entry, key, entry192, recipient] = [bytes(32), uint(128), bytes(32), bytes(32), bytes(192), bytes(32)];
+  const newPk = v1PublicKey(v1SecretKey());
+
+  const cases: readonly (readonly [string, () => Uint8Array, DeviceCall])[] = [
+    [
+      'withdraw_unshielded',
+      () => pureCircuits.challenge_withdraw_unshielded_with_k256(address, x, y, color, amount, { bytes: recipient }, authNonce),
+      { circuit: 'withdraw_unshielded', color, amount, recipient },
+    ],
+    [
+      'withdraw_shielded',
+      () => pureCircuits.challenge_withdraw_shielded_with_k256(address, x, y, { bytes: recipient }, color, amount, toRuntimeCoin(coin), authNonce),
+      { circuit: 'withdraw_shielded', recipient, color, amount, coin },
+    ],
+    [
+      'withdraw_shielded_to_contract',
+      () => pureCircuits.challenge_withdraw_shielded_to_contract_with_k256(address, x, y, { bytes: recipient }, color, amount, toRuntimeCoin(coin), authNonce),
+      { circuit: 'withdraw_shielded_to_contract', recipient, color, amount, coin },
+    ],
+    ['add_device', () => pureCircuits.challenge_add_device_with_k256(address, x, y, toRuntimePoint(newPk), authNonce), { circuit: 'add_device', newPk }],
+    ['remove_device', () => pureCircuits.challenge_remove_device_with_k256(address, x, y, entry, authNonce), { circuit: 'remove_device', entry }],
+    ['rotate_enc_key', () => pureCircuits.challenge_rotate_enc_key_with_k256(address, x, y, key, authNonce), { circuit: 'rotate_enc_key', newKey: key }],
+    ['append_inbox', () => pureCircuits.challenge_append_inbox_with_k256(address, x, y, entry192, authNonce), { circuit: 'append_inbox', entry: entry192 }],
+  ];
+
+  for (const [name, compiled, call] of cases) {
+    it(`challenge_${name}_with_k256`, () => {
+      assert.equal(hexOf(compiled()), k1Recipe(call));
     });
   }
 });
