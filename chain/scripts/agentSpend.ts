@@ -52,7 +52,8 @@ const pay = async (agent: AgentSession, amount: bigint): Promise<void> => {
 const agent = await openAgent(slot, { mailboxOnly: process.argv.includes(MAILBOX_ONLY) });
 try {
   const { perCallCap, cap } = agent.scope;
-  if (hexOf(agent.scope.object.recipient) !== hexOf(merchant.coinPublicKey)) throw new Error('the grant pins another recipient');
+  const { recipientKind, recipient } = agent.scope.object;
+  if (recipientKind !== 0 && hexOf(recipient) !== hexOf(merchant.coinPublicKey)) throw new Error('the grant pins another recipient');
   console.log(`grant ${hexOf(agent.grantId)} at slot ${slot}: per-call cap ${perCallCap}, cap ${cap}, spent so far ${agent.spent()}`);
 
   await pay(agent, 300_000n);

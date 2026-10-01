@@ -13,8 +13,8 @@
 //   35      1       envelope (k1; 0 on v1)
 //   36      64      grantee key: x then y, 32 bytes little-endian each
 //   100     32      read_pk
-//   132     1       payee kind: 2 = shielded coin key, 3 = contract
-//   133     32      payee
+//   132     1       payee kind: 0 = any shielded coin key, 2 = one shielded coin key, 3 = one contract
+//   133     32      payee (zero for kind 0)
 //   165     1       client_id length n
 //   166     n       client_id, ASCII
 //
@@ -32,8 +32,9 @@ import { type GrantKey, type GrantScope, assertRecipientKind } from './recipes.t
 
 // ── The request ─────────────────────────────────────────────────────────────
 
-// Section 4.2's recipient kinds an agent can ask to pay.
-export type PayeeKind = 2 | 3;
+// Section 4.2's recipient kinds an agent can ask to pay: any shielded coin
+// key (0, with a zero payee), one coin key (2), or one contract (3).
+export type PayeeKind = 0 | 2 | 3;
 
 // What the agent asks for: its grantee key (arm, point and, on k1, the
 // envelope) and read key, the origin it signs as, the slot, and whom it
@@ -54,8 +55,12 @@ const COORDINATE_BYTES = 32;
 const MAX_CLIENT_ID_BYTES = 255;
 export const GRANT_REQUEST_LINK_PREFIX = 'midnight-mandate:grant-request?r=';
 
-const assertPayeeKind = (kind: number): PayeeKind => {
-  if (kind !== 2 && kind !== 3) throw new Error(`invalid_request: payee kind ${kind} is not a coin key (2) or a contract (3)`);
+const ANY_COIN_KEY = 0;
+
+const assertPayee = (kind: number, payee: Bytes32): PayeeKind => {
+  if (kind !== ANY_COIN_KEY && kind !== 2 && kind !== 3) throw new Error(`invalid_request: payee kind ${kind} is not any coin key (0), a coin key (2) or a contract (3)`);
+  const isZero = payee.every((byte) => byte === 0);
+  if ((kind === ANY_COIN_KEY) !== isZero) throw new Error('invalid_request: a payee is named exactly when the payee kind pins one');
   return kind;
 };
 
@@ -70,7 +75,7 @@ export const encodeGrantRequest = (request: GrantRequest): Uint8Array => {
     Uint8Array.of(request.slot, ARM_CODE[key.arm], key.arm === 'k1' ? key.envelope : 0),
     ...pointCoordinates(key.pk),
     bytes32(request.readPk, 'read_pk'),
-    Uint8Array.of(assertPayeeKind(request.payToKind)),
+    Uint8Array.of(assertPayee(request.payToKind, request.payTo)),
     bytes32(request.payTo, 'payee'),
     Uint8Array.of(clientId.length),
     clientId,
@@ -91,8 +96,9 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
   const envelope = byte();
   const pk: Point = { x: littleEndian(take(COORDINATE_BYTES)), y: littleEndian(take(COORDINATE_BYTES)) };
   const readPk = take(32);
-  const payToKind = assertPayeeKind(byte());
+  const kind = byte();
   const payTo = take(32);
+  const payToKind = assertPayee(kind, payTo);
   const clientId = assertNormalisedClientId(Buffer.from(take(byte())).toString('ascii'));
   if (at !== bytes.length) throw new Error('invalid_request: trailing bytes after the request');
   let granteeKey: GrantKey;
@@ -148,7 +154,7 @@ export const grantRequestFromJson = (json: GrantRequestJson): GrantRequest => ({
   granteeKey: grantKeyFromJson(json.granteeKey),
   readPk: fromHex(json.readPk, 32),
   payTo: fromHex(json.payTo, 32),
-  payToKind: assertPayeeKind(json.payToKind ?? 2),
+  payToKind: assertPayee(json.payToKind ?? 2, fromHex(json.payTo, 32)),
 });
 
 export type ScopeJson = {

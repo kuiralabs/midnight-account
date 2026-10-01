@@ -48,6 +48,13 @@ describe('the grant request', () => {
     assert.ok(grantRequestLink(v1Request()).length < 300);
   });
 
+  it('can ask to pay any coin key, with no payee named', () => {
+    const anyPayee: GrantRequest = { ...v1Request(), payToKind: 0, payTo: new Uint8Array(32) };
+    assert.deepEqual(grantRequestFromLink(grantRequestLink(anyPayee)), anyPayee);
+    assert.throws(() => encodeGrantRequest({ ...anyPayee, payTo: fresh() }), /payee is named exactly when/);
+    assert.throws(() => encodeGrantRequest({ ...v1Request(), payTo: new Uint8Array(32) }), /payee is named exactly when/);
+  });
+
   it('round-trips through its JSON form', () => {
     const request = k1Request();
     assert.deepEqual(grantRequestFromJson(grantRequestToJson(request)), request);

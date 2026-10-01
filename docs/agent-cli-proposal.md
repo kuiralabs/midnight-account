@@ -86,7 +86,31 @@ today) is summarised at the end.
 - **Learned on the way.** A rotation re-seals every live read grant,
   including grants already spent to their cap. Revoking such grants keeps
   rotations cheap, and the owner CLI should suggest it.
-- **Next: step 3, the connector,** in a repository of its own.
+- **Step 3, the connector,** in a repository of its own, `midnight-mandate`.
+  Decided:
+  - **Dependencies.** Arc's connector set (MCP SDK, zod, qrcode-terminal),
+    and the Midnight stack midnight-bench already pins, reached through
+    midnight-bench.
+  - **Linking.** midnight-bench is a local `file:` dependency until it is
+    published.
+  - **Proving keys** are fetched on first use, verified against the
+    verifier keys on chain, and cached. A JubJub agent's coin-key payment
+    needs one 94 MB key.
+  - **Fees wait for `mn` on ledger 9.** The first version pairs and reads
+    the allowance, neither of which costs a fee. `pay` comes with the `mn`
+    branch.
+  - **The account.** A grant id is bound to the owner's account, so the
+    agent is told the account once, at pairing. Arc's agent instead finds
+    its grant through an event, by its own address.
+  - **First version done and run end to end through MCP.**
+    - `get_pairing_address`, `check_allowance`, and `receive_grant` for the
+      owner's fallback link.
+    - Requests may name no payee: any shielded coin key, the draft's
+      recipient kind 0.
+    - The agent stores no slot. It finds its grant by reading its own slots
+      on chain.
+    - Its keys are created once, and kept per account.
+    - Expiry is judged by block time.
 
 ## Background
 

@@ -23,5 +23,5 @@ const request =
     ? requestGrant(account, AGENT_CLIENT_ID, Number(slotArgument), shieldedAddressOf(MERCHANT_SEED).coinPublicKey, 2, arm)
     : requestGrant(account, AGENT_CLIENT_ID, Number(slotArgument), fromHex(payeeContract, 32), 3, arm);
 writeGrantRequest(request);
-console.log(`grant request for slot ${request.slot} as ${request.clientId}, ${request.granteeKey.arm} grantee: read_pk ${hexOf(request.readPk)}, paying ${request.payToKind === 3 ? 'contract' : 'coin key'} ${hexOf(request.payTo)}`);
+console.log(`grant request for slot ${request.slot} as ${request.clientId}, ${request.granteeKey.arm} grantee: read_pk ${hexOf(request.readPk)}, paying ${request.payToKind === 0 ? 'any coin key' : `${request.payToKind === 3 ? 'contract' : 'coin key'} ${hexOf(request.payTo)}`}`);
 console.log(`link for the owner: ${grantRequestLink(request)}`);

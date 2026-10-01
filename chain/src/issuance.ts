@@ -86,8 +86,9 @@ const CONTRACT_ADDRESS = 3;
 export const DEFAULT_LIMITS: GrantLimits = { color: NIGHT, perCallCap: 300_000n, cap: 500_000n, maxCoinValue: 2_000_000n, expiresInSeconds: DAY_SECONDS };
 
 // A read-bearing shielded spend to the payee the request names, pinned as the
-// grant's recipient. `expires_at` is in seconds since the Unix epoch, as the
-// block time Compact compares it to.
+// grant's recipient, or to any shielded coin key when it names none (kind 0).
+// `expires_at` is in seconds since the Unix epoch, as the block time Compact
+// compares it to.
 export const termsFor = (request: GrantRequest, limits: GrantLimits, now: Date = new Date()): ScopeTerms => ({
   withdrawUnshielded: false,
   withdrawShielded: request.payToKind !== CONTRACT_ADDRESS,

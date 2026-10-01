@@ -145,7 +145,7 @@ const issue = async (session: Session, flags: Flags): Promise<void> => {
     clientId: request.clientId,
     slot: request.slot,
     grantee: request.granteeKey.arm,
-    payee: `${request.payToKind === 3 ? 'contract' : 'coin key'} ${hexOf(request.payTo)}`,
+    payee: request.payToKind === 0 ? 'any shielded coin key' : `${request.payToKind === 3 ? 'contract' : 'coin key'} ${hexOf(request.payTo)}`,
     perCallCap: terms.perCallCap,
     cap: terms.cap,
     maxCoinValue: terms.object.maxCoinValue,
@@ -161,7 +161,7 @@ const issue = async (session: Session, flags: Flags): Promise<void> => {
   report(flags, { confirmed: true, grantId: hexOf(response.grantId), request: asked, fallbackLink: fallback }, [
     `issued ${hexOf(response.grantId)}:`,
     ...askedLines,
-    'the response is in the grant mailbox; if the agent cannot read the chain, give it this link:',
+    "the response is in the grant mailbox; if the agent cannot read the chain, give it this link (midnight-mandate's receive_grant takes it):",
     fallback,
   ]);
 };
