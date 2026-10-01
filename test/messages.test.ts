@@ -1,0 +1,98 @@
+// The grant request's compact form and link round-trip on both grantee arms,
+// stay small enough for a QR code, and refuse anything malformed; the JSON
+// forms round-trip too.
+
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { describe, it } from 'node:test';
+import {
+  GRANT_REQUEST_LINK_PREFIX,
+  type GrantRequest,
+  decodeGrantRequest,
+  encodeGrantRequest,
+  grantRequestFromJson,
+  grantRequestFromLink,
+  grantRequestLink,
+  grantRequestToJson,
+  sealMailbox,
+  sealedResponseFromLink,
+  sealedResponseLink,
+  hexOf,
+  k1PublicKey,
+  k1SecretKey,
+  v1PublicKey,
+  v1SecretKey,
+  x25519KeyPair,
+} from '../src/index.ts';
+
+const fresh = (): Uint8Array => new Uint8Array(randomBytes(32));
+
+const v1Request = (): GrantRequest => ({
+  account: hexOf(fresh()),
+  clientId: 'mais:bench-agent',
+  slot: 7,
+  granteeKey: { arm: 'v1', pk: v1PublicKey(v1SecretKey()) },
+  readPk: x25519KeyPair().public,
+  payTo: fresh(),
+  payToKind: 2,
+});
+
+const k1Request = (): GrantRequest => ({ ...v1Request(), granteeKey: { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 }, payToKind: 3 });
+
+describe('the grant request', () => {
+  it('round-trips through its link on both grantee arms', () => {
+    for (const request of [v1Request(), k1Request()]) assert.deepEqual(grantRequestFromLink(grantRequestLink(request)), request);
+  });
+
+  it('is small enough for a QR code: under 300 characters as a link with a 16-byte client_id', () => {
+    assert.ok(grantRequestLink(v1Request()).length < 300);
+  });
+
+  it('round-trips through its JSON form', () => {
+    const request = k1Request();
+    assert.deepEqual(grantRequestFromJson(grantRequestToJson(request)), request);
+  });
+
+  it('refuses another link, another version, a cut or padded form, and bad fields', () => {
+    const encoded = encodeGrantRequest(v1Request());
+    assert.throws(() => grantRequestFromLink('https://example.com/?r=AA'), /not a grant request link/);
+    const otherVersion = encoded.slice();
+    otherVersion[0] = 2;
+    assert.throws(() => decodeGrantRequest(otherVersion), /unknown request version/);
+    assert.throws(() => decodeGrantRequest(encoded.subarray(0, encoded.length - 1)), /cut short/);
+    assert.throws(() => decodeGrantRequest(Uint8Array.of(...encoded, 0)), /trailing bytes/);
+    const v1WithEnvelope = encoded.slice();
+    v1WithEnvelope[35] = 1;
+    assert.throws(() => decodeGrantRequest(v1WithEnvelope), /v1 grantee has no envelope/);
+    const unknownArm = encoded.slice();
+    unknownArm[34] = 9;
+    assert.throws(() => decodeGrantRequest(unknownArm), /unknown grantee arm/);
+    const badKind = encoded.slice();
+    badKind[132] = 1;
+    assert.throws(() => decodeGrantRequest(badKind), /payee kind/);
+    assert.throws(() => encodeGrantRequest({ ...v1Request(), clientId: 'Not Normalised' }), /client_id/);
+    assert.throws(() => encodeGrantRequest({ ...v1Request(), slot: 256 }), /slot/);
+  });
+
+  it('names its link scheme once', () => {
+    assert.ok(grantRequestLink(v1Request()).startsWith(GRANT_REQUEST_LINK_PREFIX));
+  });
+});
+
+describe('the sealed response', () => {
+  it('round-trips through its link, carrying only the grant id and sealed parts', () => {
+    const grantId = fresh();
+    const parts = sealMailbox(x25519KeyPair().public, grantId, fresh(), {
+      salt: fresh(),
+      object: { color: new Uint8Array(32), recipientKind: 2, recipient: fresh(), maxCoinValue: 2_000_000n },
+      rpIdHash: new Uint8Array(32),
+      encSecret: fresh(),
+    });
+    assert.deepEqual(sealedResponseFromLink(sealedResponseLink({ grantId, parts })), { grantId, parts });
+  });
+
+  it('refuses another link and a form that is not whole inbox entries', () => {
+    assert.throws(() => sealedResponseFromLink(grantRequestLink(v1Request())), /not a grant response link/);
+    assert.throws(() => sealedResponseFromLink('midnight-mandate:grant-response?r=' + Buffer.from(new Uint8Array(33)).toString('base64url')), /whole inbox entries/);
+  });
+});

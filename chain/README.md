@@ -120,7 +120,8 @@ it. Each one proves on the local proof server and submits to the node:
 | `scripts/inFlight.ts <slot> <deposit \| revoke>` | agent | proves, then a deposit or a revocation lands, then submits: refused |
 | `scripts/revokeGrant.ts <slot>` | owner | `revoke_grant`, then the rotation and re-seals section 8 item 6 asks |
 | `scripts/revokeAllGrants.ts` | owner | `revoke_all_grants`, then the rotation |
-| `scripts/agentStatus.ts [slot]` | agent | what the agent sees through its view |
+| `scripts/agentStatus.ts [slot] [--mailbox-only]` | agent | what the agent sees of its grant, and where it learned it |
+| `cli/owner.ts <command>` | owner | the owner's command line: `status`, `grants`, `issue <link> [--yes]`, `revoke <id \| slot>`, `revoke-all`, each with `--json` |
 
 Each account is a profile (`src/profile.ts`). The first account's records
 are in `.state/`. Another account is deployed and driven under its own
@@ -222,6 +223,33 @@ The runs check each outcome on chain:
   execution would fail: mismatch between expected (<[01]: b1>) and actual
   (<[-]: b1>) read`. The proof recorded the block-time comparison as true;
   at admission it reads false. The record's nonce and the coin are untouched.
+
+### The grant mailbox
+
+The owner's response to a grant request travels on chain, sealed to the
+agent's read key (`../src/grants/mailbox.ts`, `src/mailbox.ts`):
+- **What it is.** Two `append_inbox` entries carry the scope's salt and
+  object, its `rp_id_hash`, and the account secret.
+- **Finding it.** The agent computes its grant id, walks the inbox with its
+  read key, and checks the message against the record's commitments and
+  `enc_key`.
+- **Re-seals.** After a rotation they arrive the same way, so the agent
+  picks up the new secret by reading the chain again.
+- **Fallback.** The owner also writes the same sealed message as a response
+  file, and `cli/owner.ts issue` prints it as a link for a QR code. Nothing
+  in it is in clear, and the agent verifies it exactly as a mailbox message.
+  `--mailbox-only` ignores it.
+- **Grant requests** travel as a link: 276 characters with a 16-byte
+  `client_id`, up to about 600 with the longest the form admits
+  (`midnight-mandate:grant-request?r=…`), which `scripts/agentRequest.ts`
+  prints and `cli/owner.ts issue` takes.
+
+On chain:
+- **Learned from chain alone.** An agent ignoring every file learned a new
+  grant from the mailbox and paid under it.
+- **Re-seals arrive.** An older grant's re-seal arrived through the mailbox.
+- **Other readers.** The owner's coin walk skipped every mailbox entry.
+- **Cost.** Each message is two appends, about 48 s together here.
 
 ### On chain, beyond the first grant
 

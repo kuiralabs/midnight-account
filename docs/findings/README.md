@@ -11,3 +11,4 @@ this repository, in the simulator or on the local ledger-9 network.
 | [midnight-js-compose-two-contracts.md](midnight-js-compose-two-contracts.md) | midnight-js | No way to compose a contract's payment to another contract with the payee's claim |
 | [compact-zkir-v3-checkpoint.md](compact-zkir-v3-checkpoint.md) | Compact | `kernel.checkpoint()` is an internal error under `--feature-zkir-v3` |
 | [node-time-to-dismiss-unshielded-deposit.md](node-time-to-dismiss-unshielded-deposit.md) | node and ledger | A plain unshielded deposit is 21 µs over its time-to-dismiss bound under the shipped cost model, which is about twice `initialParameters()` |
+| [passport-grant-mailbox-proposal.md](passport-grant-mailbox-proposal.md) | Midnight Passport | A proposal: deliver the grant response, and every re-seal, through the account's own inbox, sealed to the grantee's read key |

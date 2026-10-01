@@ -27,15 +27,20 @@ import {
   fromHex,
   grantIdFor,
   hexOf,
+  type GrantRequest,
+  type ScopeJson,
+  scopeFromJson,
+  scopeToJson,
   issueRuleRefusal,
   keyRefusal,
   readPkHash,
   readPkRefusal,
-  sealView,
+  sealMailbox,
 } from '../../src/index.ts';
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
-import { type GrantRequest, type GrantResponse, type ScopeJson, scopeFromJson, scopeToJson, writeGrantResponse } from './agent.ts';
+import { type IssuedResponse, writeGrantResponse } from './agent.ts';
 import { timed } from './connect.ts';
+import { appendToMailbox } from './mailbox.ts';
 import { stateFile } from './profile.ts';
 import type { Session } from './session.ts';
 
@@ -47,7 +52,7 @@ const ROSTER = stateFile('roster.json');
 // that the roster held no key for, which the owner must reconnect.
 type RosterStatus = 'issuing' | 'issued' | 'revoking' | 'revoked' | 'unlisted';
 
-type RosterEntry = {
+export type RosterEntry = {
   readonly grantId: string;
   readonly status: RosterStatus;
   readonly slot?: number;
@@ -61,6 +66,41 @@ type RosterEntry = {
 
 // The scope the owner grants, less the salt and read_pk_hash issuance adds.
 export type ScopeTerms = Omit<GrantScope, 'salt' | 'readPkHash'>;
+
+// The limits an owner sets on an agent's request; the operation and the
+// pinned payee come from the request.
+export type GrantLimits = {
+  readonly color: Bytes32;
+  readonly perCallCap: bigint;
+  readonly cap: bigint;
+  readonly maxCoinValue: bigint;
+  readonly expiresInSeconds: number;
+};
+
+const NIGHT: Bytes32 = new Uint8Array(32);
+const DAY_SECONDS = 24 * 60 * 60;
+// Section 4.2's recipient kind for a contract address; the other payee a
+// request can name is a shielded coin public key.
+const CONTRACT_ADDRESS = 3;
+
+export const DEFAULT_LIMITS: GrantLimits = { color: NIGHT, perCallCap: 300_000n, cap: 500_000n, maxCoinValue: 2_000_000n, expiresInSeconds: DAY_SECONDS };
+
+// A read-bearing shielded spend to the payee the request names, pinned as the
+// grant's recipient. `expires_at` is in seconds since the Unix epoch, as the
+// block time Compact compares it to.
+export const termsFor = (request: GrantRequest, limits: GrantLimits, now: Date = new Date()): ScopeTerms => ({
+  withdrawUnshielded: false,
+  withdrawShielded: request.payToKind !== CONTRACT_ADDRESS,
+  withdrawShieldedToContract: request.payToKind === CONTRACT_ADDRESS,
+  read: true,
+  object: { color: limits.color, recipientKind: request.payToKind, recipient: request.payTo, maxCoinValue: limits.maxCoinValue },
+  perCallCap: limits.perCallCap,
+  cap: limits.cap,
+  expiresAt: BigInt(Math.floor(now.getTime() / 1000) + limits.expiresInSeconds),
+  rpIdHash: new Uint8Array(32),
+  windowLen: 0n,
+  windowCap: 0n,
+});
 
 // Live as a spend would find it (section 6.2 steps 2 and 3): active, current
 // epoch and generation, and not past `expires_at` by the owner's clock.
@@ -109,35 +149,51 @@ const openRoster = (session: Session) => {
   const oweRotation = (reason: string): void => save({ ...file, rotationOwed: reason });
 
   // Seals the current secret to a roster entry's read key, only if the record
-  // on chain names that key.
-  const sealTo = (entry: RosterEntry, record: LedgerGrantRecord): GrantResponse => {
+  // on chain names that key: into the account's inbox, the grant mailbox the
+  // grantee reads from chain, and into the response file, the fallback a QR
+  // code or link would carry.
+  const sealTo = async (entry: RosterEntry, record: LedgerGrantRecord): Promise<IssuedResponse> => {
     if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) throw new Error(`the roster holds no read key for ${entry.grantId}`);
     const readPk = fromHex(entry.readPk, 32);
     if (hexOf(readPkHash(readPk)) !== hexOf(record.scope.read_pk_hash)) {
       throw new Error(`invalid_request: the roster's read_pk for ${entry.grantId} is not the one its record names`);
     }
     const grantId = fromHex(entry.grantId, 32);
-    const response = { grantId, slot: entry.slot, scope: scopeFromJson(entry.scope), view: sealView(readPk, grantId, session.self, session.encSecret()) };
+    const scope = scopeFromJson(entry.scope);
+    // One sealed message, two transports: the fallback file first, then the
+    // mailbox on chain.
+    const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret() });
+    const response: IssuedResponse = { grantId, slot: entry.slot, parts };
     writeGrantResponse(response);
+    await timed(`grant mailbox: append_inbox x${parts.length} (${session.device.arm})`, () => appendToMailbox(session, parts));
     return response;
   };
 
+  // Every marked grant is re-sealed; one that fails stays marked for the
+  // next run, which retries it without rotating again, and the others go on.
   const resealMarked = async (): Promise<void> => {
     const state = await session.readLedger();
+    const failures: string[] = [];
     for (const entry of file.entries.filter((candidate) => candidate.resealPending === true)) {
       const record = liveRecord(state, entry.grantId);
       const isResealed = record !== undefined && entry.status === 'issued';
       if (isResealed) {
-        sealTo(entry, record);
+        try {
+          await sealTo(entry, record);
+        } catch (error) {
+          failures.push(`${entry.grantId}: ${error instanceof Error ? error.message : String(error)}`);
+          continue;
+        }
         console.log(`  re-sealed the current secret to the live read grant at slot ${entry.slot}`);
       }
       update(entry.grantId, (marked) => ({ ...marked, resealPending: false, reseals: (marked.reseals ?? 0) + (isResealed ? 1 : 0) }));
     }
+    if (failures.length > 0) throw new Error(`re-seals left marked for the next run:\n${failures.join('\n')}`);
   };
 
-  // Rotates `enc_key` with every other live, issued read grant marked first.
-  // A grant being revoked is never re-sealed.
-  const rotateAndReseal = async (reason: string, exceptGrantId?: string): Promise<void> => {
+  // Rotates `enc_key` with every other live, issued read grant marked for a
+  // re-seal first. A grant being revoked is never marked.
+  const markAndRotate = async (reason: string, exceptGrantId?: string): Promise<void> => {
     const before = await session.readLedger();
     const listed = new Map(file.entries.map((entry) => [entry.grantId, entry] as const));
     for (const [id, record] of before.grants) {
@@ -152,6 +208,10 @@ const openRoster = (session: Session) => {
     }
     const reencrypted = await timed(`${reason}: rotate_enc_key (${session.device.arm}) and re-encryption`, () => session.rotateEncKey());
     console.log(`  re-encrypted ${reencrypted} held coin(s) under the new enc_key`);
+  };
+
+  const rotateAndReseal = async (reason: string, exceptGrantId?: string): Promise<void> => {
+    await markAndRotate(reason, exceptGrantId);
     await resealMarked();
   };
 
@@ -159,12 +219,15 @@ const openRoster = (session: Session) => {
   // landed is then revoked in the roster.
   const settleOwedRotation = async (): Promise<void> => {
     if (file.rotationOwed === undefined) return;
-    await rotateAndReseal(file.rotationOwed);
+    await markAndRotate(file.rotationOwed);
+    // The rotation is done: clear the debt before the re-seals, which stay
+    // marked and retry on their own if any fails.
     const state = await session.readLedger();
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
       if (recordOf(state, entry.grantId)?.active !== true) update(entry.grantId, (revoking) => ({ ...revoking, status: 'revoked' }));
     }
     save({ entries: file.entries });
+    await resealMarked();
   };
 
   // What an interrupted run left: the view of a grant that landed, a
@@ -175,7 +238,7 @@ const openRoster = (session: Session) => {
     for (const entry of file.entries.filter((candidate) => candidate.status === 'issuing')) {
       const record = liveRecord(state, entry.grantId);
       if (record === undefined) continue;
-      sealTo(entry, record);
+      await sealTo(entry, record);
       update(entry.grantId, (issuing) => ({ ...issuing, status: 'issued' }));
       console.log(`  sealed the view of the grant at slot ${entry.slot}, which landed in an interrupted run`);
     }
@@ -205,11 +268,14 @@ const openRoster = (session: Session) => {
   return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted, target };
 };
 
+// The roster as the owner last wrote it, for listing.
+export const listRoster = (): readonly RosterEntry[] => readRosterFile().entries;
+
 // Finishes what an interrupted run left, on its own: used before a step whose
 // outcome must not be confounded by a rotation (scripts/inFlight.ts).
 export const finishInterrupted = async (session: Session): Promise<void> => openRoster(session).finishInterrupted();
 
-export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<GrantResponse> => {
+export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<IssuedResponse> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
 
@@ -233,7 +299,7 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   await timed(`issue_grant (${session.device.arm})`, () => session.calls.issueGrant(fromHex(grantId, 32), scope));
   const record = liveRecord(await session.readLedger(), grantId);
   if (record === undefined) throw new Error('the issued grant is not live on chain');
-  const response = roster.sealTo(entry, record);
+  const response = await roster.sealTo(entry, record);
   roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued' }));
   return response;
 };

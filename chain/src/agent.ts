@@ -11,18 +11,20 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
   type Arm,
   type Bytes32,
-  type GrantKey,
+  type GrantRequest,
+  type SealedResponse,
+  type PayeeKind,
   INBOX_ENTRY_BYTES,
-  assertEnvelope,
+  grantRequestFromJson,
+  grantRequestToJson,
+  sealedResponseFromLink,
+  sealedResponseLink,
   type GrantCall,
   type GrantRecord,
-  type GrantScope,
   type SealedCoin,
   type ShieldedWithdrawOperation,
   type Issued,
-  type Point,
   assertNormalisedClientId,
-  assertRecipientKind,
   fromHex,
   grantIdFor,
   grantOpenings,
@@ -38,6 +40,7 @@ import {
 import { createUnprovenCallTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { SucceedEntirely, type VersionedFinalizedTransaction } from '@midnight-ntwrk/midnight-js-types';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
+import { type MailboxGrant, grantFromMessages, readMailbox } from './mailbox.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
 import { type ShieldedAddress, connect } from './connect.ts';
@@ -52,143 +55,29 @@ export const GRANT_REQUEST = stateFile('grant-request.json');
 // slot can hold several grants (another key or origin), so a slot names none.
 export const grantResponseFile = (grantId: Bytes32): URL => stateFile(`grant-response-${hexOf(grantId)}.json`);
 
-// ── The off-chain messages, as JSON ─────────────────────────────────────────
+// ── The off-chain messages, as files ────────────────────────────────────────
+//
+// The messages' forms are the library's (src/grants/messages.ts).
 
-type PointJson = { readonly x: string; readonly y: string };
-const pointToJson = (point: Point): PointJson => ({ x: point.x.toString(), y: point.y.toString() });
-const pointFromJson = (json: PointJson): Point => ({ x: BigInt(json.x), y: BigInt(json.y) });
+export const writeGrantRequest = (request: GrantRequest): void => writeFileSync(GRANT_REQUEST, JSON.stringify(grantRequestToJson(request), null, 2));
 
-export type ScopeJson = {
-  readonly salt: string;
-  readonly withdrawUnshielded: boolean;
-  readonly withdrawShielded: boolean;
-  readonly withdrawShieldedToContract: boolean;
-  readonly read: boolean;
-  readonly object: { readonly color: string; readonly recipientKind: number; readonly recipient: string; readonly maxCoinValue: string };
-  readonly perCallCap: string;
-  readonly cap: string;
-  readonly expiresAt: string;
-  readonly rpIdHash: string;
-  readonly readPkHash: string;
-  readonly windowLen: string;
-  readonly windowCap: string;
-};
+export const readGrantRequest = (): GrantRequest => grantRequestFromJson(JSON.parse(readFileSync(GRANT_REQUEST, 'utf8')));
 
-export const scopeToJson = (scope: GrantScope): ScopeJson => ({
-  salt: hexOf(scope.salt),
-  withdrawUnshielded: scope.withdrawUnshielded,
-  withdrawShielded: scope.withdrawShielded,
-  withdrawShieldedToContract: scope.withdrawShieldedToContract,
-  read: scope.read,
-  object: {
-    color: hexOf(scope.object.color),
-    recipientKind: scope.object.recipientKind,
-    recipient: hexOf(scope.object.recipient),
-    maxCoinValue: scope.object.maxCoinValue.toString(),
-  },
-  perCallCap: scope.perCallCap.toString(),
-  cap: scope.cap.toString(),
-  expiresAt: scope.expiresAt.toString(),
-  rpIdHash: hexOf(scope.rpIdHash),
-  readPkHash: hexOf(scope.readPkHash),
-  windowLen: scope.windowLen.toString(),
-  windowCap: scope.windowCap.toString(),
-});
+// The owner's response off chain: the sealed mailbox message, as the link a
+// QR code would carry (src/grants/messages.ts).
+export type IssuedResponse = SealedResponse & { readonly slot: number };
+type ResponseFileJson = { readonly slot: number; readonly link: string };
 
-export const scopeFromJson = (json: ScopeJson): GrantScope => ({
-  salt: fromHex(json.salt, 32),
-  withdrawUnshielded: json.withdrawUnshielded,
-  withdrawShielded: json.withdrawShielded,
-  withdrawShieldedToContract: json.withdrawShieldedToContract,
-  read: json.read,
-  object: {
-    color: fromHex(json.object.color, 32),
-    recipientKind: assertRecipientKind(json.object.recipientKind),
-    recipient: fromHex(json.object.recipient, 32),
-    maxCoinValue: BigInt(json.object.maxCoinValue),
-  },
-  perCallCap: BigInt(json.perCallCap),
-  cap: BigInt(json.cap),
-  expiresAt: BigInt(json.expiresAt),
-  rpIdHash: fromHex(json.rpIdHash, 32),
-  readPkHash: fromHex(json.readPkHash, 32),
-  windowLen: BigInt(json.windowLen),
-  windowCap: BigInt(json.windowCap),
-});
+export const writeGrantResponse = (response: IssuedResponse): void =>
+  writeFileSync(grantResponseFile(response.grantId), JSON.stringify({ slot: response.slot, link: sealedResponseLink(response) } satisfies ResponseFileJson, null, 2));
 
-// What the agent asks for: its grantee key (arm, point and, on k1, the
-// envelope) and read key, the origin it signs as, the slot, and whom it
-// wants to pay: a shielded coin key (recipient kind 2) or a contract (kind 3),
-// section 4.2's kinds.
-export type PayeeKind = 2 | 3;
-export type GrantRequest = {
-  readonly account: string;
-  readonly clientId: string;
-  readonly slot: number;
-  readonly granteeKey: GrantKey;
-  readonly readPk: Bytes32;
-  readonly payTo: Bytes32;
-  readonly payToKind: PayeeKind;
-};
-type GrantKeyJson = { readonly arm: Arm; readonly pk: PointJson; readonly envelope?: number };
-type GrantRequestJson = {
-  readonly account: string;
-  readonly clientId: string;
-  readonly slot: number;
-  readonly granteeKey: GrantKeyJson;
-  readonly readPk: string;
-  readonly payTo: string;
-  readonly payToKind?: PayeeKind;
-};
-
-const grantKeyToJson = (key: GrantKey): GrantKeyJson =>
-  key.arm === 'k1' ? { arm: 'k1', pk: pointToJson(key.pk), envelope: key.envelope } : { arm: 'v1', pk: pointToJson(key.pk) };
-
-const grantKeyFromJson = (json: GrantKeyJson): GrantKey =>
-  json.arm === 'k1' ? { arm: 'k1', pk: pointFromJson(json.pk), envelope: assertEnvelope(json.envelope ?? 0) } : { arm: 'v1', pk: pointFromJson(json.pk) };
-
-export const writeGrantRequest = (request: GrantRequest): void =>
-  writeFileSync(
-    GRANT_REQUEST,
-    JSON.stringify(
-      { ...request, granteeKey: grantKeyToJson(request.granteeKey), readPk: hexOf(request.readPk), payTo: hexOf(request.payTo) } satisfies GrantRequestJson,
-      null,
-      2,
-    ),
-  );
-
-export const readGrantRequest = (): GrantRequest => {
-  const json: GrantRequestJson = JSON.parse(readFileSync(GRANT_REQUEST, 'utf8'));
-  return {
-    account: json.account,
-    clientId: assertNormalisedClientId(json.clientId),
-    slot: json.slot,
-    granteeKey: grantKeyFromJson(json.granteeKey),
-    readPk: fromHex(json.readPk, 32),
-    payTo: fromHex(json.payTo, 32),
-    payToKind: json.payToKind ?? 2,
-  };
-};
-
-// What the owner returns (section 9.6): the grant, its scope and salt, and
-// the viewing capability sealed to the agent's read key, base64url as `view`
-// (section 8 item 3).
-export type GrantResponse = { readonly grantId: Bytes32; readonly slot: number; readonly scope: GrantScope; readonly view: Uint8Array };
-type GrantResponseJson = { readonly grantId: string; readonly slot: number; readonly scope: ScopeJson; readonly view: string };
-
-export const writeGrantResponse = (response: GrantResponse): void =>
-  writeFileSync(
-    grantResponseFile(response.grantId),
-    JSON.stringify(
-      { grantId: hexOf(response.grantId), slot: response.slot, scope: scopeToJson(response.scope), view: Buffer.from(response.view).toString('base64url') } satisfies GrantResponseJson,
-      null,
-      2,
-    ),
-  );
-
-export const readGrantResponse = (grantId: Bytes32): GrantResponse => {
-  const json: GrantResponseJson = JSON.parse(readFileSync(grantResponseFile(grantId), 'utf8'));
-  return { grantId: fromHex(json.grantId, 32), slot: json.slot, scope: scopeFromJson(json.scope), view: new Uint8Array(Buffer.from(json.view, 'base64url')) };
+// The response file for `grantId`, if there is one in the sealed form. A file
+// in an earlier form is ignored: the mailbox has the response.
+export const readGrantResponse = (grantId: Bytes32): IssuedResponse | undefined => {
+  if (!existsSync(grantResponseFile(grantId))) return undefined;
+  const json: Partial<ResponseFileJson> = JSON.parse(readFileSync(grantResponseFile(grantId), 'utf8'));
+  if (json.link === undefined || json.slot === undefined) return undefined;
+  return { ...sealedResponseFromLink(json.link), slot: json.slot };
 };
 
 // ── The vault ───────────────────────────────────────────────────────────────
@@ -248,25 +137,51 @@ export type ProvedSpend = { readonly tx: VersionedFinalizedTransaction; readonly
 
 export type AgentSession = Awaited<ReturnType<typeof openAgent>>;
 
-// The agent's session for its grant at `slot`.
-export const openAgent = async (slot: number) => {
+// The agent's session for its grant at `slot`. With `mailboxOnly`, the
+// response file is ignored: the agent learns its grant from chain alone.
+export type AgentOptions = { readonly mailboxOnly?: boolean };
+
+export const openAgent = async (slot: number, { mailboxOnly = false }: AgentOptions = {}) => {
   let vault = readVault();
   const grantee = vaultGrantee(vault);
-  const grantId = grantIdFor(fromHex(vault.account, 32), grantee.key, vault.clientId, slot);
-  const response = readGrantResponse(grantId);
-  if (hexOf(response.grantId) !== hexOf(grantId) || response.slot !== slot) throw new Error('the response is for another grant');
+  const self: Bytes32 = fromHex(vault.account, 32);
+  const grantId = grantIdFor(self, grantee.key, vault.clientId, slot);
+  const readSecret = fromHex(vault.readSecret, 32);
   const connection = await connect(vault.account, AGENT_FEE_SEED, AGENT_STORE);
-  const { account, self, providers, readLedger } = connection;
-  const issued: Issued = { clientId: vault.clientId, slot, scope: response.scope };
+  const { account, providers, readLedger } = connection;
 
-  // Section 8 item 3: the capability is live only if it opens and is the
-  // account's current enc_key.
-  const viewSecret = openView(fromHex(vault.readSecret, 32), grantId, self, response.view);
-  if (viewSecret === undefined) throw new Error('the viewing capability does not open under this read key');
-  const assertViewLive = async (): Promise<void> => {
-    if (!viewMatchesEncKey(viewSecret, (await readLedger()).enc_key)) throw new Error('the viewing capability is not the current enc_key: reconnect to the owner');
+  // What the agent knows of its grant: from the grant mailbox on chain when
+  // a current message is there, else from the response file, the fallback a
+  // QR code or link would carry. Both hold the same sealed message, verified
+  // the same way against the record and the account's enc_key.
+  type Learned = { readonly grant: MailboxGrant; readonly source: 'mailbox' | 'response file' };
+  const learn = async (): Promise<Learned | undefined> => {
+    const state = await readLedger();
+    const fromChain = readMailbox(state, readSecret, grantId, self);
+    if (fromChain !== undefined) return { grant: fromChain, source: 'mailbox' };
+    const response = mailboxOnly ? undefined : readGrantResponse(grantId);
+    if (response === undefined) return undefined;
+    if (hexOf(response.grantId) !== hexOf(grantId) || response.slot !== slot) throw new Error('the response file is for another grant');
+    const fallback = grantFromMessages(state, readSecret, grantId, self, response.parts);
+    return fallback === undefined ? undefined : { grant: fallback, source: 'response file' };
   };
-  await assertViewLive();
+  const first = await learn();
+  if (first === undefined) throw new Error('no current response for this grant, in the mailbox or a response file: reconnect to the owner');
+  let learned: Learned = first;
+  const scope = learned.grant.scope;
+  const issued: Issued = { clientId: vault.clientId, slot, scope };
+
+  // After a rotation the owner re-seals, through the mailbox: a stale secret
+  // is replaced by reading it again, and only a missing re-seal is an error.
+  // A grant re-issued under the same id while the session runs has another
+  // salt and another running spend, so it needs a session of its own.
+  const assertViewLive = async (): Promise<void> => {
+    if (viewMatchesEncKey(learned.grant.encSecret, (await readLedger()).enc_key)) return;
+    const relearned = await learn();
+    if (relearned === undefined) throw new Error('the viewing capability is not the current enc_key: reconnect to the owner');
+    if (hexOf(relearned.grant.scope.salt) !== hexOf(scope.salt)) throw new Error('the grant was re-issued while this session ran: open a new session');
+    learned = relearned;
+  };
 
   const record = async (): Promise<GrantRecord> => {
     const { grants } = await readLedger();
@@ -276,8 +191,10 @@ export const openAgent = async (slot: number) => {
   };
 
   // MIP-0012 section 6.5 under the delegated secret.
-  const readCoins = async (): Promise<readonly DiscoveredCoin[]> =>
-    walkInbox(await readLedger(), [viewSecret], self, await readAccountZswap(connection.address));
+  const readCoins = async (): Promise<readonly DiscoveredCoin[]> => {
+    await assertViewLive();
+    return walkInbox(await readLedger(), [learned.grant.encSecret], self, await readAccountZswap(connection.address));
+  };
 
   // This incarnation's key in the vault. A vault written before incarnations
   // kept the figure by slot; it is adopted here, and the record's
@@ -311,7 +228,7 @@ export const openAgent = async (slot: number) => {
   // rather than signed over.
   const settleSpent = async (): Promise<void> => {
     const onChain = hexOf((await readLedger()).grants.lookup(grantId).spent_commit);
-    const commitOf = (value: bigint): string => hexOf(sha256(spentCommitPreimage(response.scope.salt, value)));
+    const commitOf = (value: bigint): string => hexOf(sha256(spentCommitPreimage(scope.salt, value)));
     if (commitOf(spent()) === onChain) return;
     const landed = pending().find((amount) => commitOf(spent() + amount) === onChain);
     if (landed === undefined) throw new Error(`the running spend ${spent()} does not open the record's spent_commit`);
@@ -436,5 +353,5 @@ export const openAgent = async (slot: number) => {
     }
   };
 
-  return { ...connection, grantee, grantId, payContract, unprovenContractSpend, scope: response.scope, spent, readCoins, spendShielded, proveShieldedSpend, submitProved };
+  return { ...connection, grantee, grantId, payContract, unprovenContractSpend, scope, source: (): Learned["source"] => learned.source, spent, readCoins, spendShielded, proveShieldedSpend, submitProved };
 };

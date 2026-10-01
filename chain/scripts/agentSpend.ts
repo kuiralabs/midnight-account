@@ -6,7 +6,7 @@
 // 3. try 300,000 more: over the 500,000 cap, so no proof can exist;
 // 4. pay the remaining 200,000, which reaches the cap exactly.
 //
-//   node scripts/agentSpend.ts [slot]
+//   node scripts/agentSpend.ts [slot] [--mailbox-only]
 
 import { hexOf } from '../../src/index.ts';
 import { type AgentSession, openAgent } from '../src/agent.ts';
@@ -14,7 +14,10 @@ import { type DiscoveredCoin, contractCoinCommitment, sentCoinOf, transactionOut
 import { type ShieldedAddress, shieldedAddressOf, timed } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
 
-const slot = Number(process.argv[2] ?? '0');
+const MAILBOX_ONLY = '--mailbox-only';
+const [slotArgument = '0', ...others] = process.argv.slice(2).filter((argument) => argument !== MAILBOX_ONLY);
+const slot = Number(slotArgument);
+if (!Number.isInteger(slot) || others.length > 0) throw new Error(`usage: node ${process.argv[1]} [slot] [${MAILBOX_ONLY}]`);
 // The merchant's full shielded address, which the agent knows: the grant pins
 // only its coin key.
 const merchant: ShieldedAddress = shieldedAddressOf(MERCHANT_SEED);
@@ -46,7 +49,7 @@ const pay = async (agent: AgentSession, amount: bigint): Promise<void> => {
   }
 };
 
-const agent = await openAgent(slot);
+const agent = await openAgent(slot, { mailboxOnly: process.argv.includes(MAILBOX_ONLY) });
 try {
   const { perCallCap, cap } = agent.scope;
   if (hexOf(agent.scope.object.recipient) !== hexOf(merchant.coinPublicKey)) throw new Error('the grant pins another recipient');

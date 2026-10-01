@@ -7,7 +7,7 @@
 //
 // The grantee key's arm is fixed when the vault is created.
 
-import { ARMS, fromHex, hexOf } from '../../src/index.ts';
+import { ARMS, fromHex, grantRequestLink, hexOf } from '../../src/index.ts';
 import { requestGrant, writeGrantRequest } from '../src/agent.ts';
 import { shieldedAddressOf } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
@@ -24,3 +24,4 @@ const request =
     : requestGrant(account, AGENT_CLIENT_ID, Number(slotArgument), fromHex(payeeContract, 32), 3, arm);
 writeGrantRequest(request);
 console.log(`grant request for slot ${request.slot} as ${request.clientId}, ${request.granteeKey.arm} grantee: read_pk ${hexOf(request.readPk)}, paying ${request.payToKind === 3 ? 'contract' : 'coin key'} ${hexOf(request.payTo)}`);
+console.log(`link for the owner: ${grantRequestLink(request)}`);

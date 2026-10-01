@@ -1,0 +1,243 @@
+// The off-chain messages between an agent and the owner (grants draft
+// section 9): the grant request, which travels as a QR code or a link, and
+// the sealed response, the off-chain fallback for the grant mailbox
+// (mailbox.ts), which carries the response on chain.
+//
+// The request's compact form, for a QR code (version 1):
+//
+//   offset  length  field
+//   0       1       version = 0x01
+//   1       32      account (contract address)
+//   33      1       slot
+//   34      1       arm: 0 = v1 (JubJub), 1 = k1 (secp256k1)
+//   35      1       envelope (k1; 0 on v1)
+//   36      64      grantee key: x then y, 32 bytes little-endian each
+//   100     32      read_pk
+//   132     1       payee kind: 2 = shielded coin key, 3 = contract
+//   133     32      payee
+//   165     1       client_id length n
+//   166     n       client_id, ASCII
+//
+// The link is `midnight-mandate:grant-request?r=` and the form, base64url:
+// 276 characters with a 16-byte client_id, and up to about 600 with the
+// longest one the form admits.
+
+
+import { type Bytes32, ascii, bytes32, concat, fromHex, hexOf, littleEndian } from '../crypto/bytes.ts';
+import type { Arm, Point } from '../crypto/curves.ts';
+import { pointCoordinates } from '../crypto/wire.ts';
+import { assertNormalisedClientId } from './clientId.ts';
+import { assertEnvelope } from './envelope.ts';
+import { type GrantKey, type GrantScope, assertRecipientKind } from './recipes.ts';
+
+// ── The request ─────────────────────────────────────────────────────────────
+
+// Section 4.2's recipient kinds an agent can ask to pay.
+export type PayeeKind = 2 | 3;
+
+// What the agent asks for: its grantee key (arm, point and, on k1, the
+// envelope) and read key, the origin it signs as, the slot, and whom it
+// wants to pay.
+export type GrantRequest = {
+  readonly account: string;
+  readonly clientId: string;
+  readonly slot: number;
+  readonly granteeKey: GrantKey;
+  readonly readPk: Bytes32;
+  readonly payTo: Bytes32;
+  readonly payToKind: PayeeKind;
+};
+
+const REQUEST_VERSION = 0x01;
+const ARM_CODE: Readonly<Record<Arm, number>> = { v1: 0, k1: 1 };
+const COORDINATE_BYTES = 32;
+const MAX_CLIENT_ID_BYTES = 255;
+export const GRANT_REQUEST_LINK_PREFIX = 'midnight-mandate:grant-request?r=';
+
+const assertPayeeKind = (kind: number): PayeeKind => {
+  if (kind !== 2 && kind !== 3) throw new Error(`invalid_request: payee kind ${kind} is not a coin key (2) or a contract (3)`);
+  return kind;
+};
+
+export const encodeGrantRequest = (request: GrantRequest): Uint8Array => {
+  const clientId = ascii(assertNormalisedClientId(request.clientId));
+  if (clientId.length > MAX_CLIENT_ID_BYTES) throw new Error('invalid_request: client_id is too long for a request');
+  if (!Number.isInteger(request.slot) || request.slot < 0 || request.slot > 0xff) throw new Error(`invalid_request: slot ${request.slot} is not a byte`);
+  const key = request.granteeKey;
+  return concat(
+    Uint8Array.of(REQUEST_VERSION),
+    fromHex(request.account, 32),
+    Uint8Array.of(request.slot, ARM_CODE[key.arm], key.arm === 'k1' ? key.envelope : 0),
+    ...pointCoordinates(key.pk),
+    bytes32(request.readPk, 'read_pk'),
+    Uint8Array.of(assertPayeeKind(request.payToKind)),
+    bytes32(request.payTo, 'payee'),
+    Uint8Array.of(clientId.length),
+    clientId,
+  );
+};
+
+export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
+  let at = 0;
+  const take = (length: number): Uint8Array => {
+    if (at + length > bytes.length) throw new Error('invalid_request: the request is cut short');
+    return bytes.slice(at, (at += length));
+  };
+  const byte = (): number => take(1)[0] ?? 0;
+  if (byte() !== REQUEST_VERSION) throw new Error('invalid_request: unknown request version');
+  const account = hexOf(take(32));
+  const slot = byte();
+  const armCode = byte();
+  const envelope = byte();
+  const pk: Point = { x: littleEndian(take(COORDINATE_BYTES)), y: littleEndian(take(COORDINATE_BYTES)) };
+  const readPk = take(32);
+  const payToKind = assertPayeeKind(byte());
+  const payTo = take(32);
+  const clientId = assertNormalisedClientId(Buffer.from(take(byte())).toString('ascii'));
+  if (at !== bytes.length) throw new Error('invalid_request: trailing bytes after the request');
+  let granteeKey: GrantKey;
+  if (armCode === ARM_CODE.v1 && envelope === 0) granteeKey = { arm: 'v1', pk };
+  else if (armCode === ARM_CODE.v1) throw new Error('invalid_request: a v1 grantee has no envelope');
+  else if (armCode === ARM_CODE.k1) granteeKey = { arm: 'k1', pk, envelope: assertEnvelope(envelope) };
+  else throw new Error('invalid_request: unknown grantee arm');
+  return { account, clientId, slot, granteeKey, readPk, payTo, payToKind };
+};
+
+export const grantRequestLink = (request: GrantRequest): string =>
+  GRANT_REQUEST_LINK_PREFIX + Buffer.from(encodeGrantRequest(request)).toString('base64url');
+
+export const grantRequestFromLink = (link: string): GrantRequest => {
+  if (!link.startsWith(GRANT_REQUEST_LINK_PREFIX)) throw new Error('invalid_request: not a grant request link');
+  return decodeGrantRequest(new Uint8Array(Buffer.from(link.slice(GRANT_REQUEST_LINK_PREFIX.length), 'base64url')));
+};
+
+// ── JSON forms ──────────────────────────────────────────────────────────────
+
+type PointJson = { readonly x: string; readonly y: string };
+const pointToJson = (point: Point): PointJson => ({ x: point.x.toString(), y: point.y.toString() });
+const pointFromJson = (json: PointJson): Point => ({ x: BigInt(json.x), y: BigInt(json.y) });
+
+type GrantKeyJson = { readonly arm: Arm; readonly pk: PointJson; readonly envelope?: number };
+export type GrantRequestJson = {
+  readonly account: string;
+  readonly clientId: string;
+  readonly slot: number;
+  readonly granteeKey: GrantKeyJson;
+  readonly readPk: string;
+  readonly payTo: string;
+  readonly payToKind?: PayeeKind;
+};
+
+const grantKeyToJson = (key: GrantKey): GrantKeyJson =>
+  key.arm === 'k1' ? { arm: 'k1', pk: pointToJson(key.pk), envelope: key.envelope } : { arm: 'v1', pk: pointToJson(key.pk) };
+
+const grantKeyFromJson = (json: GrantKeyJson): GrantKey =>
+  json.arm === 'k1' ? { arm: 'k1', pk: pointFromJson(json.pk), envelope: assertEnvelope(json.envelope ?? 0) } : { arm: 'v1', pk: pointFromJson(json.pk) };
+
+export const grantRequestToJson = (request: GrantRequest): GrantRequestJson => ({
+  ...request,
+  granteeKey: grantKeyToJson(request.granteeKey),
+  readPk: hexOf(request.readPk),
+  payTo: hexOf(request.payTo),
+});
+
+export const grantRequestFromJson = (json: GrantRequestJson): GrantRequest => ({
+  account: json.account,
+  clientId: assertNormalisedClientId(json.clientId),
+  slot: json.slot,
+  granteeKey: grantKeyFromJson(json.granteeKey),
+  readPk: fromHex(json.readPk, 32),
+  payTo: fromHex(json.payTo, 32),
+  payToKind: assertPayeeKind(json.payToKind ?? 2),
+});
+
+export type ScopeJson = {
+  readonly salt: string;
+  readonly withdrawUnshielded: boolean;
+  readonly withdrawShielded: boolean;
+  readonly withdrawShieldedToContract: boolean;
+  readonly read: boolean;
+  readonly object: { readonly color: string; readonly recipientKind: number; readonly recipient: string; readonly maxCoinValue: string };
+  readonly perCallCap: string;
+  readonly cap: string;
+  readonly expiresAt: string;
+  readonly rpIdHash: string;
+  readonly readPkHash: string;
+  readonly windowLen: string;
+  readonly windowCap: string;
+};
+
+export const scopeToJson = (scope: GrantScope): ScopeJson => ({
+  salt: hexOf(scope.salt),
+  withdrawUnshielded: scope.withdrawUnshielded,
+  withdrawShielded: scope.withdrawShielded,
+  withdrawShieldedToContract: scope.withdrawShieldedToContract,
+  read: scope.read,
+  object: {
+    color: hexOf(scope.object.color),
+    recipientKind: scope.object.recipientKind,
+    recipient: hexOf(scope.object.recipient),
+    maxCoinValue: scope.object.maxCoinValue.toString(),
+  },
+  perCallCap: scope.perCallCap.toString(),
+  cap: scope.cap.toString(),
+  expiresAt: scope.expiresAt.toString(),
+  rpIdHash: hexOf(scope.rpIdHash),
+  readPkHash: hexOf(scope.readPkHash),
+  windowLen: scope.windowLen.toString(),
+  windowCap: scope.windowCap.toString(),
+});
+
+export const scopeFromJson = (json: ScopeJson): GrantScope => ({
+  salt: fromHex(json.salt, 32),
+  withdrawUnshielded: json.withdrawUnshielded,
+  withdrawShielded: json.withdrawShielded,
+  withdrawShieldedToContract: json.withdrawShieldedToContract,
+  read: json.read,
+  object: {
+    color: fromHex(json.object.color, 32),
+    recipientKind: assertRecipientKind(json.object.recipientKind),
+    recipient: fromHex(json.object.recipient, 32),
+    maxCoinValue: BigInt(json.object.maxCoinValue),
+  },
+  perCallCap: BigInt(json.perCallCap),
+  cap: BigInt(json.cap),
+  expiresAt: BigInt(json.expiresAt),
+  rpIdHash: fromHex(json.rpIdHash, 32),
+  readPkHash: fromHex(json.readPkHash, 32),
+  windowLen: BigInt(json.windowLen),
+  windowCap: BigInt(json.windowCap),
+});
+
+// ── The response ────────────────────────────────────────────────────────────
+
+// The owner's response off chain, the fallback when it can't write the grant
+// mailbox: the very message the mailbox would carry, sealed to the grantee's
+// read key (mailbox.ts), with the grant it is for. Nothing in it is in clear,
+// so a QR code or link showing it reveals nothing of the scope, and the
+// grantee verifies it exactly as a mailbox message.
+//
+// Its compact form is grant_id (32) || the message's parts (192 each); the
+// link is `midnight-mandate:grant-response?r=` and the form, base64url.
+export type SealedResponse = { readonly grantId: Bytes32; readonly parts: readonly Uint8Array[] };
+
+export const GRANT_RESPONSE_LINK_PREFIX = 'midnight-mandate:grant-response?r=';
+
+const PART_BYTES = 192;
+
+export const encodeSealedResponse = (response: SealedResponse): Uint8Array => concat(bytes32(response.grantId, 'grant_id'), ...response.parts);
+
+export const decodeSealedResponse = (bytes: Uint8Array): SealedResponse => {
+  const body = bytes.length - 32;
+  if (body <= 0 || body % PART_BYTES !== 0) throw new Error('invalid_request: a sealed response is a grant id and whole inbox entries');
+  const parts = Array.from({ length: body / PART_BYTES }, (_, index) => bytes.slice(32 + index * PART_BYTES, 32 + (index + 1) * PART_BYTES));
+  return { grantId: bytes.slice(0, 32), parts };
+};
+
+export const sealedResponseLink = (response: SealedResponse): string =>
+  GRANT_RESPONSE_LINK_PREFIX + Buffer.from(encodeSealedResponse(response)).toString('base64url');
+
+export const sealedResponseFromLink = (link: string): SealedResponse => {
+  if (!link.startsWith(GRANT_RESPONSE_LINK_PREFIX)) throw new Error('invalid_request: not a grant response link');
+  return decodeSealedResponse(new Uint8Array(Buffer.from(link.slice(GRANT_RESPONSE_LINK_PREFIX.length), 'base64url')));
+};
