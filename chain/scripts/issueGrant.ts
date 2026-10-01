@@ -1,5 +1,6 @@
 // The owner issues the agent's request (grants draft sections 5.1, 8 and
-// 9.6): a shielded spend of Night to the merchant the agent named, capped at
+// 9.6): a shielded spend of Night to the payee the agent named, a merchant's
+// coin key or a contract, pinned as the grant's recipient, capped at
 // 300,000 a call and 500,000 in all, from coins of at most 2,000,000, with
 // the viewing capability the shielded twin needs. Before issuing, the owner
 // rotates enc_key and re-encrypts its holdings (rotate before share).
@@ -14,8 +15,9 @@ import { openSession } from '../src/session.ts';
 
 const NIGHT = new Uint8Array(32);
 const NONE = new Uint8Array(32);
-// Section 4.2's recipient kind for a shielded coin public key.
-const ZSWAP_COIN_PUBLIC_KEY = 2;
+// Section 4.2's recipient kind for a contract address; the other payee the
+// request can name is a shielded coin public key.
+const CONTRACT_ADDRESS = 3;
 const DAY_SECONDS = 24 * 60 * 60;
 
 const expiresIn = Number(process.argv[2] ?? DAY_SECONDS);
@@ -23,10 +25,10 @@ const request = readGrantRequest();
 const expiresAt = BigInt(Math.floor(Date.now() / 1000) + expiresIn);
 const terms: ScopeTerms = {
   withdrawUnshielded: false,
-  withdrawShielded: true,
-  withdrawShieldedToContract: false,
+  withdrawShielded: request.payToKind !== CONTRACT_ADDRESS,
+  withdrawShieldedToContract: request.payToKind === CONTRACT_ADDRESS,
   read: true,
-  object: { color: NIGHT, recipientKind: ZSWAP_COIN_PUBLIC_KEY, recipient: request.payTo, maxCoinValue: 2_000_000n },
+  object: { color: NIGHT, recipientKind: request.payToKind, recipient: request.payTo, maxCoinValue: 2_000_000n },
   perCallCap: 300_000n,
   cap: 500_000n,
   // Seconds since the Unix epoch, as the block time Compact compares it to.

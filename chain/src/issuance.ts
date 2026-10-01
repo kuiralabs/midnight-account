@@ -1,17 +1,24 @@
-// The owner's side of issuing a read-bearing grant (grants draft sections
-// 5.1, 8 and 9.6), and the roster of read grants the owner keeps:
-// 1. finish what an interrupted issuance left: seal the view of a grant that
-//    landed, and re-seal to every grant still marked for it;
+// The owner's side of read-bearing grants (grants draft sections 5.1, 7, 8
+// and 9.6), and the roster of read grants the owner keeps.
+//
+// Issuing:
+// 1. finish what an interrupted run left;
 // 2. validate the request: the grantee key (section 3.3), read_pk (8.1) and
 //    the issue rules (5.1), before any transaction;
-// 3. rotate before share (8.2): mark every other live read grant for a
-//    re-seal, rotate `enc_key`, re-encrypt live holdings, then re-seal each to
-//    the key its record's `read_pk_hash` names (8.5). A live read grant the
-//    roster does not know is marked as requiring reconnection;
-// 4. issue under the boot device, and seal the view to the request's read_pk.
+// 3. rotate before share (8.2), below;
+// 4. issue under the owner device, and seal the view to the request's read_pk.
 //
-// The roster is written before each step it records, so a crash between
-// steps leaves every blinded grant marked, never silently blinded.
+// Revoking one read grant, or all of them, is followed by the same rotation
+// (8.6): the revoked delegate keeps what it read, and reads nothing after.
+//
+// The rotation marks every other live read grant for a re-seal, rotates
+// `enc_key`, re-encrypts live holdings, then re-seals each marked grant to
+// the key its record's `read_pk_hash` names (8.5). A live read grant the
+// roster holds no key for is surfaced as requiring reconnection (8.2).
+//
+// The roster is written before each step it records, so a crash between steps
+// leaves every blinded grant marked, never silently blinded, and every
+// revocation still owing its rotation.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -20,8 +27,6 @@ import {
   fromHex,
   grantIdFor,
   hexOf,
-  issueArguments,
-  issueCall,
   issueRuleRefusal,
   keyRefusal,
   readPkHash,
@@ -31,15 +36,16 @@ import {
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
 import { type GrantRequest, type GrantResponse, type ScopeJson, scopeFromJson, scopeToJson, writeGrantResponse } from './agent.ts';
 import { timed } from './connect.ts';
+import { stateFile } from './profile.ts';
 import type { Session } from './session.ts';
 
-const ROSTER = new URL('../.state/roster.json', import.meta.url);
+const ROSTER = stateFile('roster.json');
 
-// `issuing` is written before `issue_grant` is submitted, `issued` once it
-// lands; `unlisted` is a live read grant found on chain that the roster held
-// no key for, which the owner must reconnect (section 8 item 2).
-const ROSTER_STATUSES = ['issuing', 'issued', 'unlisted'] as const;
-type RosterStatus = (typeof ROSTER_STATUSES)[number];
+// `issuing` is written before `issue_grant` is submitted and `issued` once it
+// lands; `revoking` before a revocation is submitted and `revoked` once the
+// rotation after it is done. `unlisted` is a live read grant found on chain
+// that the roster held no key for, which the owner must reconnect.
+type RosterStatus = 'issuing' | 'issued' | 'revoking' | 'revoked' | 'unlisted';
 
 type RosterEntry = {
   readonly grantId: string;
@@ -52,11 +58,6 @@ type RosterEntry = {
   // Every re-seal is recorded (section 8 item 5).
   readonly reseals?: number;
 };
-
-const readRoster = (): readonly RosterEntry[] =>
-  existsSync(ROSTER) ? JSON.parse(readFileSync(ROSTER, 'utf8')).map((entry: RosterEntry) => ({ ...entry, status: entry.status ?? 'issued' })) : [];
-
-const writeRoster = (roster: readonly RosterEntry[]): void => writeFileSync(ROSTER, JSON.stringify(roster, null, 2), { mode: 0o600 });
 
 // The scope the owner grants, less the salt and read_pk_hash issuance adds.
 export type ScopeTerms = Omit<GrantScope, 'salt' | 'readPkHash'>;
@@ -77,93 +78,195 @@ const liveRecord = (state: Ledger, grantId: string): LedgerGrantRecord | undefin
 
 const isZero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0);
 
-export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<GrantResponse> => {
-  const { account, self } = session;
-  let roster = readRoster();
-  const save = (next: readonly RosterEntry[]): void => {
-    roster = next;
-    writeRoster(roster);
+// The roster as stored. `rotationOwed` is written before a revocation is
+// submitted and cleared once the rotation after it is done, so a revocation
+// that lands while the script dies still gets its rotation, once, however
+// many grants it revoked.
+type RosterFile = { readonly entries: readonly RosterEntry[]; readonly rotationOwed?: string };
+
+const readRosterFile = (): RosterFile => {
+  if (!existsSync(ROSTER)) return { entries: [] };
+  const stored: RosterFile | readonly RosterEntry[] = JSON.parse(readFileSync(ROSTER, 'utf8'));
+  // The roster was a bare list of entries before it recorded owed rotations.
+  return Array.isArray(stored) ? { entries: stored } : (stored as RosterFile);
+};
+
+const recordOf = (state: Ledger, grantId: string): LedgerGrantRecord | undefined => {
+  const id = fromHex(grantId, 32);
+  return state.grants.member(id) ? state.grants.lookup(id) : undefined;
+};
+
+const openRoster = (session: Session) => {
+  let file = readRosterFile();
+  const save = (next: RosterFile): void => {
+    file = next;
+    writeFileSync(ROSTER, JSON.stringify(file, null, 2), { mode: 0o600 });
   };
+  const entries = (): readonly RosterEntry[] => file.entries;
   const update = (grantId: string, change: (entry: RosterEntry) => RosterEntry): void =>
-    save(roster.map((entry) => (entry.grantId === grantId ? change(entry) : entry)));
+    save({ ...file, entries: file.entries.map((entry) => (entry.grantId === grantId ? change(entry) : entry)) });
+  const upsert = (entry: RosterEntry): void => save({ ...file, entries: [...file.entries.filter((listed) => listed.grantId !== entry.grantId), entry] });
+  const oweRotation = (reason: string): void => save({ ...file, rotationOwed: reason });
 
   // Seals the current secret to a roster entry's read key, only if the record
   // on chain names that key.
   const sealTo = (entry: RosterEntry, record: LedgerGrantRecord): GrantResponse => {
     if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) throw new Error(`the roster holds no read key for ${entry.grantId}`);
     const readPk = fromHex(entry.readPk, 32);
-    if (hexOf(readPkHash(readPk)) !== hexOf(record.scope.read_pk_hash)) throw new Error(`invalid_request: the roster's read_pk for ${entry.grantId} is not the one its record names`);
-    const response = { grantId: fromHex(entry.grantId, 32), slot: entry.slot, scope: scopeFromJson(entry.scope), view: sealView(readPk, fromHex(entry.grantId, 32), self, session.encSecret()) };
+    if (hexOf(readPkHash(readPk)) !== hexOf(record.scope.read_pk_hash)) {
+      throw new Error(`invalid_request: the roster's read_pk for ${entry.grantId} is not the one its record names`);
+    }
+    const grantId = fromHex(entry.grantId, 32);
+    const response = { grantId, slot: entry.slot, scope: scopeFromJson(entry.scope), view: sealView(readPk, grantId, session.self, session.encSecret()) };
     writeGrantResponse(response);
     return response;
   };
 
   const resealMarked = async (): Promise<void> => {
     const state = await session.readLedger();
-    for (const entry of roster.filter((candidate) => candidate.resealPending === true)) {
+    for (const entry of file.entries.filter((candidate) => candidate.resealPending === true)) {
       const record = liveRecord(state, entry.grantId);
-      if (record !== undefined) {
+      const isResealed = record !== undefined && entry.status === 'issued';
+      if (isResealed) {
         sealTo(entry, record);
         console.log(`  re-sealed the current secret to the live read grant at slot ${entry.slot}`);
       }
-      update(entry.grantId, (marked) => ({ ...marked, resealPending: false, reseals: (marked.reseals ?? 0) + (record === undefined ? 0 : 1) }));
+      update(entry.grantId, (marked) => ({ ...marked, resealPending: false, reseals: (marked.reseals ?? 0) + (isResealed ? 1 : 0) }));
     }
   };
 
-  // Step 1: what an interrupted issuance left.
-  {
+  // Rotates `enc_key` with every other live, issued read grant marked first.
+  // A grant being revoked is never re-sealed.
+  const rotateAndReseal = async (reason: string, exceptGrantId?: string): Promise<void> => {
+    const before = await session.readLedger();
+    const listed = new Map(file.entries.map((entry) => [entry.grantId, entry] as const));
+    for (const [id, record] of before.grants) {
+      const liveId = hexOf(id);
+      if (liveId === exceptGrantId || !isLiveRecord(before, record) || isZero(record.scope.read_pk_hash)) continue;
+      const entry = listed.get(liveId);
+      if (entry === undefined) upsert({ grantId: liveId, status: 'unlisted' });
+      else if (entry.status === 'issued') update(liveId, (issued) => ({ ...issued, resealPending: true }));
+    }
+    for (const entry of file.entries.filter((candidate) => candidate.status === 'unlisted')) {
+      console.log(`  the live read grant ${entry.grantId} is not in the roster: it requires reconnection`);
+    }
+    const reencrypted = await timed(`${reason}: rotate_enc_key (${session.device.arm}) and re-encryption`, () => session.rotateEncKey());
+    console.log(`  re-encrypted ${reencrypted} held coin(s) under the new enc_key`);
+    await resealMarked();
+  };
+
+  // The rotation a revocation owes, once; every grant whose revocation has
+  // landed is then revoked in the roster.
+  const settleOwedRotation = async (): Promise<void> => {
+    if (file.rotationOwed === undefined) return;
+    await rotateAndReseal(file.rotationOwed);
     const state = await session.readLedger();
-    for (const entry of roster.filter((candidate) => candidate.status === 'issuing')) {
+    for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
+      if (recordOf(state, entry.grantId)?.active !== true) update(entry.grantId, (revoking) => ({ ...revoking, status: 'revoked' }));
+    }
+    save({ entries: file.entries });
+  };
+
+  // What an interrupted run left: the view of a grant that landed, a
+  // revocation that never landed (retried), the rotation a landed one owes,
+  // and re-seals still marked.
+  const finishInterrupted = async (): Promise<void> => {
+    let state = await session.readLedger();
+    for (const entry of file.entries.filter((candidate) => candidate.status === 'issuing')) {
       const record = liveRecord(state, entry.grantId);
       if (record === undefined) continue;
       sealTo(entry, record);
       update(entry.grantId, (issuing) => ({ ...issuing, status: 'issued' }));
       console.log(`  sealed the view of the grant at slot ${entry.slot}, which landed in an interrupted run`);
     }
+    for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
+      if (recordOf(state, entry.grantId)?.active !== true) continue;
+      oweRotation('rotate after a retried revocation');
+      await timed(`retried revoke_grant (${session.device.arm})`, () => session.calls.revokeGrant(fromHex(entry.grantId, 32)));
+      state = await session.readLedger();
+    }
+    if (file.entries.some((entry) => entry.status === 'revoking') && file.rotationOwed === undefined) oweRotation('rotation owed by an interrupted revocation');
+    await settleOwedRotation();
     await resealMarked();
-  }
+  };
 
-  // Step 2.
+  // The roster entry a revocation targets: by grant id, or by slot when the
+  // slot names exactly one issued grant.
+  const target = (grantIdOrSlot: string): RosterEntry => {
+    const revocable = file.entries.filter((entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking');
+    const byId = revocable.find((entry) => entry.grantId === grantIdOrSlot);
+    if (byId !== undefined) return byId;
+    const atSlot = revocable.filter((entry) => String(entry.slot) === grantIdOrSlot);
+    if (atSlot.length === 1 && atSlot[0] !== undefined) return atSlot[0];
+    if (atSlot.length > 1) throw new Error(`slot ${grantIdOrSlot} holds ${atSlot.length} grants: name one by id (${atSlot.map((entry) => entry.grantId).join(', ')})`);
+    throw new Error(`the roster holds no revocable grant ${grantIdOrSlot}`);
+  };
+
+  return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted, target };
+};
+
+// Finishes what an interrupted run left, on its own: used before a step whose
+// outcome must not be confounded by a rotation (scripts/inFlight.ts).
+export const finishInterrupted = async (session: Session): Promise<void> => openRoster(session).finishInterrupted();
+
+export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<GrantResponse> => {
+  const roster = openRoster(session);
+  await roster.finishInterrupted();
+
   if (request.account !== session.address) throw new Error('the request names another account');
   if (!terms.read) throw new Error('a read grant must carry read');
-  const keyProblem = keyRefusal({ arm: 'v1', pk: request.granteePk });
+  const keyProblem = keyRefusal(request.granteeKey);
   if (keyProblem !== undefined) throw new Error(`invalid_request: ${keyProblem}`);
   const readProblem = readPkRefusal(request.readPk);
   if (readProblem !== undefined) throw new Error(`invalid_request: ${readProblem}`);
   const scope: GrantScope = { ...terms, salt, readPkHash: readPkHash(request.readPk) };
   const ruleProblem = issueRuleRefusal(scope);
   if (ruleProblem !== undefined) throw new Error(`invalid_request: ${ruleProblem}`);
-  const grantId = hexOf(grantIdFor(self, { arm: 'v1', pk: request.granteePk }, request.clientId, request.slot));
+  const grantId = hexOf(grantIdFor(session.self, request.granteeKey, request.clientId, request.slot));
 
-  // Step 3: every live read grant on chain is marked before the rotation
-  // blinds it; one the roster holds no key for is surfaced for reconnection.
-  const before = await session.readLedger();
-  const listed = new Set(roster.map((entry) => entry.grantId));
-  for (const [id, record] of before.grants) {
-    const liveId = hexOf(id);
-    if (liveId === grantId || !isLiveRecord(before, record) || isZero(record.scope.read_pk_hash)) continue;
-    if (listed.has(liveId)) update(liveId, (entry) => ({ ...entry, resealPending: entry.status !== 'unlisted' }));
-    else save([...roster, { grantId: liveId, status: 'unlisted' }]);
-  }
-  for (const entry of roster.filter((candidate) => candidate.status === 'unlisted')) {
-    console.log(`  the live read grant ${entry.grantId} is not in the roster: it requires reconnection`);
-  }
-  const reencrypted = await timed('rotate before share: rotate_enc_key_with_jubjub and re-encryption', () => session.rotateEncKey());
-  console.log(`  re-encrypted ${reencrypted} held coin(s) under the new enc_key`);
-  await resealMarked();
+  await roster.rotateAndReseal('rotate before share', grantId);
 
-  // Step 4.
-  save([
-    ...roster.filter((entry) => entry.grantId !== grantId),
-    { grantId, status: 'issuing', slot: request.slot, readPk: hexOf(request.readPk), scope: scopeToJson(scope), reseals: 0 },
-  ]);
-  const id = fromHex(grantId, 32);
-  await timed('issue_grant_with_jubjub', () =>
-    session.asDevice(issueCall(id, scope), (auth) => account.callTx.issue_grant_with_jubjub(...issueArguments(id, scope), ...auth)),
-  );
+  // A re-issue over a revoked id keeps that id's re-seal history.
+  const previous = roster.entries().find((listed) => listed.grantId === grantId);
+  const entry: RosterEntry = { grantId, status: 'issuing', slot: request.slot, readPk: hexOf(request.readPk), scope: scopeToJson(scope), reseals: previous?.reseals ?? 0 };
+  roster.upsert(entry);
+  await timed(`issue_grant (${session.device.arm})`, () => session.calls.issueGrant(fromHex(grantId, 32), scope));
   const record = liveRecord(await session.readLedger(), grantId);
   if (record === undefined) throw new Error('the issued grant is not live on chain');
-  const response = sealTo(roster.find((entry) => entry.grantId === grantId) ?? { grantId, status: 'issuing' }, record);
-  update(grantId, (entry) => ({ ...entry, status: 'issued' }));
+  const response = roster.sealTo(entry, record);
+  roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued' }));
   return response;
+};
+
+// Section 7.1, then section 8 item 6. The grant is named by id, or by a slot
+// that holds exactly one.
+//
+// `beforeRotation` runs once the revocation has landed and before the
+// rotation, the window in which only the revocation separates the delegate
+// from the account.
+export const revokeReadGrant = async (session: Session, grantIdOrSlot: string, beforeRotation?: () => Promise<void>): Promise<Bytes32> => {
+  const roster = openRoster(session);
+  await roster.finishInterrupted();
+  const entry = roster.target(grantIdOrSlot);
+  roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
+  roster.oweRotation('rotate after revocation');
+  const grantId = fromHex(entry.grantId, 32);
+  await timed(`revoke_grant (${session.device.arm})`, () => session.calls.revokeGrant(grantId));
+  await beforeRotation?.();
+  await roster.settleOwedRotation();
+  return grantId;
+};
+
+// Section 7.2, then section 8 item 6: no grant survives, so the rotation
+// re-seals to none. The rotation is owed whatever the roster lists, since a
+// delegate it doesn't list still holds the current secret.
+export const revokeEveryGrant = async (session: Session): Promise<void> => {
+  const roster = openRoster(session);
+  await roster.finishInterrupted();
+  for (const entry of roster.entries().filter((listed) => listed.status === 'issued' || listed.status === 'issuing')) {
+    roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
+  }
+  roster.oweRotation('rotate after revoke-all');
+  await timed(`revoke_all_grants (${session.device.arm})`, () => session.calls.revokeAllGrants());
+  await roster.settleOwedRotation();
 };

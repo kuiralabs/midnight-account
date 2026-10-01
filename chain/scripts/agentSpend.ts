@@ -30,7 +30,7 @@ const admissibleCoin = async (agent: AgentSession): Promise<DiscoveredCoin> => {
 const pay = async (agent: AgentSession, amount: bigint): Promise<void> => {
   const coin = await admissibleCoin(agent);
   console.log(`paying ${amount} from the coin at mt_index ${coin.mtIndex} (value ${coin.value})`);
-  const { result, change } = await timed('withdraw_shielded_with_grant_jubjub', () => agent.spendShielded(coin, merchant, amount));
+  const { result, change } = await timed(`withdraw_shielded_with_grant (${agent.grantee.arm})`, () => agent.spendShielded(coin, merchant, amount));
   console.log(`  tx ${result.public.txHash}, block ${result.public.blockHeight}; spent under the grant: ${agent.spent()}`);
 
   const outputs = await transactionOutputs(result.public.txHash);

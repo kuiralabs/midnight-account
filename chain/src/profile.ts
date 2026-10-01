@@ -1,0 +1,33 @@
+// Which account the scripts act on. Each profile keeps its own records in
+// chain/.state/<profile>/ (git-ignored) and its own private-state stores. The
+// first account, deployed before profiles existed, is the default profile,
+// with its records directly in chain/.state/.
+//
+//   BENCH_PROFILE=k1 node scripts/deploy.ts k1
+
+import { mkdirSync } from 'node:fs';
+
+// A profile name is a plain directory name, so it can neither escape
+// .state/ nor alias the default profile's directory.
+const PROFILE_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
+
+const profileFromEnvironment = (): string | undefined => {
+  const name = process.env.BENCH_PROFILE;
+  if (name === undefined) return undefined;
+  if (!PROFILE_NAME.test(name)) throw new Error(`BENCH_PROFILE must be lowercase letters, digits and hyphens, up to 32: ${JSON.stringify(name)}`);
+  return name;
+};
+
+export const PROFILE: string | undefined = profileFromEnvironment();
+
+const STATE_ROOT = new URL('../.state/', import.meta.url);
+export const STATE_DIR = PROFILE === undefined ? STATE_ROOT : new URL(`${PROFILE}/`, STATE_ROOT);
+
+export const stateFile = (name: string): URL => new URL(name, STATE_DIR);
+
+export const ensureStateDir = (): void => {
+  mkdirSync(STATE_DIR, { recursive: true });
+};
+
+// A private-state store name for this profile.
+export const profileStore = (base: string): string => (PROFILE === undefined ? base : `${base}-${PROFILE}`);

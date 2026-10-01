@@ -6,8 +6,9 @@
 // 4. walk again, and check that the ledger has the old coin spent and the
 //    change held at the index the walk reports.
 
-import type { AccountCall, HeldCoin } from '../../src/index.ts';
-import { fromHex, hexOf, sealInboxEntry } from '../../src/index.ts';
+import type { HeldCoin } from '../../src/index.ts';
+import { fromHex, hexOf } from '../../src/index.ts';
+import { changeCoinOf } from '../src/coins.ts';
 import { timed } from '../src/connect.ts';
 import { openSession } from '../src/session.ts';
 
@@ -16,28 +17,24 @@ const WITHDRAWAL = 500_000n;
 
 const session = await openSession();
 try {
-  const { account, device } = session;
-  const before = (await session.refreshCoins()).filter((coin) => !coin.isSpent && hexOf(coin.color) === hexOf(NIGHT));
-  if (before.length === 0) throw new Error('the account holds no shielded Night: run scripts/depositShielded.ts first');
+  const { device } = session;
+  const before = (await session.refreshCoins()).filter((coin) => !coin.isSpent && hexOf(coin.color) === hexOf(NIGHT) && coin.value > WITHDRAWAL);
+  if (before.length === 0) throw new Error(`the account holds no shielded Night coin above ${WITHDRAWAL}: run scripts/depositShielded.ts first`);
   const held = before.reduce((largest, coin) => (coin.value > largest.value ? coin : largest));
   console.log(`held: inbox[${held.inboxIndex}] mt_index ${held.mtIndex} value ${held.value}; device use counter ${device.useCounter}`);
 
-  const recipient = { bytes: fromHex(session.wallet.getCoinPublicKey(), 32) };
+  const recipient = fromHex(session.wallet.getCoinPublicKey(), 32);
   const coin: HeldCoin = { nonce: held.nonce, color: held.color, value: held.value, mtIndex: held.mtIndex };
-  const withdrawal: AccountCall = { circuit: 'withdraw_shielded', recipient: recipient.bytes, color: NIGHT, amount: WITHDRAWAL, coin };
-  const withdrawn = await timed('withdraw_shielded_with_jubjub', () =>
-    session.asDevice(withdrawal, (auth) => account.callTx.withdraw_shielded_with_jubjub(recipient, NIGHT, WITHDRAWAL, ...auth)),
-  );
+  const expected = changeCoinOf(coin, WITHDRAWAL);
+  if (expected === undefined) throw new Error('the withdrawal would leave no change');
+  session.expectChange(expected);
+  const withdrawn = await timed(`withdraw_shielded (${device.arm})`, () => session.calls.withdrawShielded(recipient, WITHDRAWAL, coin));
   const change = withdrawn.private.result;
-  if (!change.is_some) throw new Error('the withdrawal left no change');
+  if (!change.is_some || hexOf(change.value.nonce) !== hexOf(expected.nonce)) throw new Error('the withdrawal returned another change than predicted');
   console.log(`  tx ${withdrawn.public.txHash}, block ${withdrawn.public.blockHeight}; change ${change.value.value}`);
 
-  const entry = sealInboxEntry((await session.readLedger()).enc_key, change.value);
-  const backfill: AccountCall = { circuit: 'append_inbox', entry };
-  const appended = await timed('append_inbox_with_jubjub', () =>
-    session.asDevice(backfill, (auth) => account.callTx.append_inbox_with_jubjub(entry, ...auth)),
-  );
-  console.log(`  tx ${appended.public.txHash}, block ${appended.public.blockHeight}`);
+  const backfilled = await timed(`append_inbox (${device.arm}) for the change`, () => session.settleChanges());
+  if (backfilled !== 1) throw new Error('the change was not backfilled');
 
   const after = await session.refreshCoins();
   for (const found of after) {

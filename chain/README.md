@@ -105,15 +105,36 @@ it. Each one proves on the local proof server and submits to the node:
 
 | Script | Who | What |
 |---|---|---|
+| `scripts/deploy.ts [v1 \| k1]` | owner | deploys an account born on a JubJub or a secp256k1 device key, in waves, and retires the authority |
+| `scripts/activate.ts` | owner | activates the boot device, on either arm |
 | `scripts/owner.ts` | owner | activates the boot device; the unshielded deposit it then tries is refused (below) |
 | `scripts/depositShielded.ts` | anyone | `deposit_shielded`, with the InboxEntry sealed to `enc_key` read from chain |
 | `scripts/discoverCoins.ts` | owner | the inbox walk (MIP-0012 section 6.5) |
-| `scripts/ownerShielded.ts` | owner | `withdraw_shielded_with_jubjub` to the genesis wallet, then the change backfilled by `append_inbox_with_jubjub` |
-| `scripts/agentRequest.ts <account> [slot]` | agent | a grant request: JubJub grantee key, X25519 read key, origin, slot, merchant |
-| `scripts/issueGrant.ts [seconds]` | owner | rotate before share, re-seal to the other live read grants, `issue_grant_with_jubjub`, the sealed view |
+| `scripts/ownerShielded.ts` | owner | a shielded withdrawal to the genesis wallet, then the change backfilled by `append_inbox` |
+| `scripts/ownerPayContract.ts <payee>` | owner | pays another contract, composed with the payee's claim |
+| `scripts/agentRequest.ts <account> [slot] [v1 \| k1] [payee contract]` | agent | a grant request: grantee key, X25519 read key, origin, slot, payee |
+| `scripts/issueGrant.ts [seconds]` | owner | rotate before share, re-seal to the other live read grants, `issue_grant`, the sealed view |
 | `scripts/agentSpend.ts [slot]` | agent | pays the merchant under the grant from its own wallet; an over-cap payment is refused |
+| `scripts/agentPayContract.ts <slot> <payee>` | agent | pays a contract under a grant pinned to it, composed with the payee's claim |
 | `scripts/admissionExpiry.ts <slot> [hold]` | agent | proves while live, holds, submits: refused after `expires_at`, included before it |
+| `scripts/inFlight.ts <slot> <deposit \| revoke>` | agent | proves, then a deposit or a revocation lands, then submits: refused |
+| `scripts/revokeGrant.ts <slot>` | owner | `revoke_grant`, then the rotation and re-seals section 8 item 6 asks |
+| `scripts/revokeAllGrants.ts` | owner | `revoke_all_grants`, then the rotation |
 | `scripts/agentStatus.ts [slot]` | agent | what the agent sees through its view |
+
+Each account is a profile (`src/profile.ts`). The first account's records
+are in `.state/`. Another account is deployed and driven under its own
+`BENCH_PROFILE`, with records in `.state/<profile>/`. For example, a
+k1-born account:
+
+```
+BENCH_PROFILE=k1 node scripts/deploy.ts k1
+BENCH_PROFILE=k1 node scripts/activate.ts
+```
+
+The owner's gated calls go through one API that picks the circuit of the
+device's arm, `_with_jubjub` or `_with_k256` (`src/ownerCalls.ts`). The
+agent's grant spends do the same by the grantee key's arm.
 
 Four wallets take part: the owner pays from genesis seed `…01`, the agent
 from `…02`, and the merchant is `…03`'s shielded address.
@@ -169,7 +190,18 @@ Neither party can lose track through a crash:
 - **Re-seals** go only to the key the record's `read_pk_hash` names.
 - **Rotation secrets** are written before the rotation is submitted, and
   none is ever dropped.
-- **The agent** records a spend as pending before submitting it. Its
+- **Revocations.** A revocation records the rotation it owes before it is
+  submitted, so the rotation happens once, however many grants it revoked.
+  A revocation that never landed is retried, and its grant is never
+  re-sealed in the meantime.
+- **Change coins** are recorded before the spend that creates them. Each
+  session open backfills any recorded change the chain created but no inbox
+  entry describes.
+- **The use counter** is re-read from the `devices` set after every gated
+  call, whether or not the call landed.
+- **The agent** keys its running spend by grant incarnation (the grant id
+  with `issued_at`), so a re-issued grant starts from zero. It records a
+  spend as pending before submitting it. Its
   running spend is checked against the record's `spent_commit` on every
   session and before every spend, and a pending spend is counted once that
   commitment shows it landed.
@@ -191,7 +223,30 @@ The runs check each outcome on chain:
   (<[-]: b1>) read`. The proof recorded the block-time comparison as true;
   at admission it reads false. The record's nonce and the coin are untouched.
 
+### On chain, beyond the first grant
+
+Every one of these was run against the node:
+- **Both owner-device arms.** A k1-born account activates, withdraws and
+  backfills with `_with_k256` circuits, then issues a grant with
+  `issue_grant_with_k256`.
+- **Both grantee arms.** A secp256k1 grantee under envelope 0 pays with
+  `withdraw_shielded_with_grant_k256`. Envelope-1 grantees are read-only, by
+  the draft's section 3.2.
+- **Paying a contract.** The owner's `withdraw_shielded_to_contract_with_jubjub`
+  and an agent's `withdraw_shielded_to_contract_with_grant_jubjub` each land
+  in one transaction with the payee's `deposit_shielded` claim
+  (`src/compose.ts`), and the payee's own walk finds the coin.
+- **In flight.** A spend proved before a deposit, or before a revocation, is
+  refused from the mempool on the read that changed: `round`, or the
+  record's `active`.
+- **Revocation.** `revoke_grant` and `revoke_all_grants`, each followed by
+  the rotation. Afterwards the revoked agent's view still opens, to a secret
+  that is no longer `enc_key`, so the agent refuses to act on it ("reconnect
+  to the owner"). After revoke-all, its record is gone as well.
+
 ### Findings
+
+The findings written up for their teams are in `../docs/findings/`.
 
 - **An unshielded deposit is refused by the fee computation.**
   `deposit_unshielded` fails with custom error 231,
@@ -199,13 +254,11 @@ The runs check each outcome on chain:
   parameters (read from the indexer's `block.ledgerParameters`), validation
   plus guaranteed cost comes out 21 µs over the time-to-dismiss bound.
   `scripts/diagnoseDeposit.ts` reproduces it. The shielded path runs instead.
-- **A grantee must know the change coin before proving.** It seals the change
-  entry, which the challenge covers, before the proof exists. The change coin's
-  nonce is Compact's stdlib evolution of the spent nonce:
-  `transientHash([Field("midnight:kernel:nonce_evolve/2"), degradeToTransient(nonce)])`.
-  It is checked here against a change the chain created. The draft leaves
-  sealing to the grantee (section 6.5), so every grantee depends on this
-  stdlib detail. The draft does not name it.
+- **The change coin is predictable, as the draft says.** A grantee seals the
+  change entry, which the challenge covers, before the proof exists. The
+  draft's section 6.5 gives the change nonce as Compact's stdlib evolution of
+  the spent nonce under `midnight:kernel:nonce_evolve/2`. It matched every
+  change the chain created here (`chain/src/coins.ts`, `changeCoinOf`).
 - **Paying a pinned shielded recipient needs its encryption key.** The grant
   pins the merchant by coin public key (`recipient_kind` 2). midnight-js still
   refuses to build the output without the recipient's encryption public key:

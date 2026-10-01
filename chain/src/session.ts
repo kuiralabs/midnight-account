@@ -1,14 +1,16 @@
-// The owner's session on the account recorded in chain/.state/owner.json:
+// The owner's session on the account recorded in the profile's owner.json:
 // the genesis wallet that pays the owner's fees, the owner's own
 // private-state store, and the owner's key material. The device's use counter
 // and the coin store are not kept anywhere: both are recovered from chain.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { type Bytes32, type DeviceCall, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '../../src/index.ts';
-import { type DiscoveredCoin, coinStore, readAccountZswap, walkInbox } from './coins.ts';
+import { type Arm, type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '../../src/index.ts';
+import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
 import { connect } from './connect.ts';
-import { JubjubDevice, type V1Authorisation, recoverUseCounter } from './device.ts';
+import { JubjubDevice, K256Device, type OwnerDevice, recoverUseCounter } from './device.ts';
 import { GENESIS_SEED } from './localnet.ts';
+import { stateFile } from './profile.ts';
+import { ownerCalls } from './ownerCalls.ts';
 import { OWNER_STORE, PRIVATE_STATE_ID } from './providers.ts';
 
 // A rotation's new secret joins `pendingEncryptionSecrets` before the
@@ -17,16 +19,28 @@ import { OWNER_STORE, PRIVATE_STATE_ID } from './providers.ts';
 // another, never loses its key. The session makes whichever secret matches
 // `enc_key` on chain the current one. Retired secrets are kept, so the
 // owner's walk still opens entries sealed before a rotation.
-type OwnerRecord = {
+//
+// `deviceArm` is the boot device's arm, v1 when absent. Its `deviceSk` is a
+// decimal JubJub scalar on v1 and 32 bytes of hex on k1.
+export type OwnerRecord = {
   readonly contractAddress: string;
+  readonly deviceArm?: Arm;
   readonly deviceSk: string;
   readonly bootSalt: string;
   readonly encryptionSecret: string;
   readonly pendingEncryptionSecrets?: readonly string[];
   readonly retiredEncryptionSecrets?: readonly string[];
+  readonly pendingChanges?: readonly ChangeJson[];
 };
 
-export const OWNER_RECORD = new URL('../.state/owner.json', import.meta.url);
+// A change coin the owner's spend will create, recorded before the spend is
+// submitted (INV-4): until an inbox entry describes it, only this record can
+// find it again.
+type ChangeJson = { readonly nonce: string; readonly color: string; readonly value: string };
+const changeToJson = (coin: SealedCoin): ChangeJson => ({ nonce: hexOf(coin.nonce), color: hexOf(coin.color), value: coin.value.toString() });
+const changeFromJson = (json: ChangeJson): SealedCoin => ({ nonce: fromHex(json.nonce, 32), color: fromHex(json.color, 32), value: BigInt(json.value) });
+
+export const OWNER_RECORD = stateFile('owner.json');
 
 export const readOwner = (): OwnerRecord => JSON.parse(readFileSync(OWNER_RECORD, 'utf8'));
 
@@ -60,11 +74,12 @@ export type Session = Awaited<ReturnType<typeof openSession>>;
 export const openSession = async () => {
   let owner = readOwner();
   const connection = await connect(owner.contractAddress, GENESIS_SEED, OWNER_STORE);
-  const { account, self, providers, readLedger } = connection;
-  const device = new JubjubDevice(BigInt(owner.deviceSk));
+  const { self, providers, readLedger } = connection;
+  const device: OwnerDevice = owner.deviceArm === 'k1' ? new K256Device(fromHex(owner.deviceSk, 32)) : new JubjubDevice(BigInt(owner.deviceSk));
+  const calls = ownerCalls(connection, device);
 
   const state = await readLedger();
-  if (state.device_count > 0n) device.useCounter = recoverUseCounter(state, self, device.pk);
+  if (state.device_count > 0n) device.useCounter = recoverUseCounter(state, self, device.arm, device.pk);
   // Promotes a rotation that landed since the record was last written.
   const syncEncryptionSecret = async (): Promise<void> => {
     const matched = matchChain(owner, hexOf((await readLedger()).enc_key));
@@ -76,19 +91,39 @@ export const openSession = async () => {
   };
   await syncEncryptionSecret();
 
-  // One device-gated call, signed over the current `auth_nonce`; the holder's
-  // counter advances once it lands.
-  const asDevice = async <T>(call: DeviceCall, run: (auth: V1Authorisation) => Promise<T>): Promise<T> => {
-    const result = await run(device.authorise(self, call, (await readLedger()).auth_nonce));
-    device.useCounter += 1n;
-    return result;
-  };
-
   // MIP-0012 section 6.5: the inbox walk, into the store the witness reads.
   const refreshCoins = async (): Promise<readonly DiscoveredCoin[]> => {
     const coins = walkInbox(await readLedger(), ownerSecrets(owner), self, await readAccountZswap(connection.address));
     await providers.privateStateProvider.set(PRIVATE_STATE_ID, coinStore(coins));
     return coins;
+  };
+
+  // Records the change a spend about to be submitted will create.
+  const expectChange = (change: SealedCoin): void => {
+    owner = { ...owner, pendingChanges: [...(owner.pendingChanges ?? []), changeToJson(change)] };
+    writeOwner(owner);
+  };
+
+  // INV-4: every recorded change the chain created gets its inbox entry, and
+  // is then forgotten; one the chain has not created is kept, in case its
+  // spend is still in flight.
+  const settleChanges = async (): Promise<number> => {
+    const pending = (owner.pendingChanges ?? []).map(changeFromJson);
+    if (pending.length === 0) return 0;
+    const zswap = await readAccountZswap(connection.address);
+    const described = new Set(walkInbox(await readLedger(), ownerSecrets(owner), self, zswap).map((coin) => contractCoinCommitment(coin, self)));
+    let backfilled = 0;
+    for (const change of pending) {
+      const commitment = contractCoinCommitment(change, self);
+      if (!zswap.outputs.has(commitment)) continue;
+      if (!described.has(commitment)) {
+        await calls.appendInbox(sealInboxEntry((await readLedger()).enc_key, change));
+        backfilled += 1;
+      }
+      owner = { ...owner, pendingChanges: (owner.pendingChanges ?? []).filter((recorded) => recorded.nonce !== hexOf(change.nonce)) };
+      writeOwner(owner);
+    }
+    return backfilled;
   };
 
   // MIP-0012 section 6.7: re-encrypts every held coin that no entry under
@@ -97,8 +132,7 @@ export const openSession = async () => {
     const stale = (await refreshCoins()).filter((coin) => !coin.isSpent && coin.keyIndex !== 0);
     const encKey = (await readLedger()).enc_key;
     for (const coin of stale) {
-      const entry = sealInboxEntry(encKey, coin);
-      await asDevice({ circuit: 'append_inbox', entry }, (auth) => account.callTx.append_inbox_with_jubjub(entry, ...auth));
+      await calls.appendInbox(sealInboxEntry(encKey, coin));
     }
     return stale.length;
   };
@@ -108,17 +142,23 @@ export const openSession = async () => {
     const next = x25519KeyPair();
     owner = { ...owner, pendingEncryptionSecrets: [...(owner.pendingEncryptionSecrets ?? []), hexOf(next.secret)] };
     writeOwner(owner);
-    await asDevice({ circuit: 'rotate_enc_key', newKey: next.public }, (auth) => account.callTx.rotate_enc_key_with_jubjub(next.public, ...auth));
+    await calls.rotateEncKey(next.public);
     await syncEncryptionSecret();
     return reencryptHoldings();
   };
+
+  // A change a crashed run left without its inbox entry.
+  const recovered = await settleChanges();
+  if (recovered > 0) console.log(`  backfilled ${recovered} change coin(s) an interrupted run left without an inbox entry`);
 
   return {
     ...connection,
     device,
     bootSalt: fromHex(owner.bootSalt, 32),
     encSecret: (): Bytes32 => fromHex(owner.encryptionSecret, 32),
-    asDevice,
+    calls,
+    expectChange,
+    settleChanges,
     refreshCoins,
     reencryptHoldings,
     rotateEncKey,

@@ -6,10 +6,11 @@ import type { MidnightProviders } from '@midnight-ntwrk/midnight-js-types';
 import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
 import { ACCOUNT_ARTEFACTS, type AccountCircuitId, type AccountPrivateState } from './account.ts';
 import { LOCALNET } from './localnet.ts';
+import { profileStore } from './profile.ts';
 
 export const PRIVATE_STATE_ID = 'account';
-export const OWNER_STORE = 'midnight-bench-account';
-export const AGENT_STORE = 'midnight-bench-agent';
+export const OWNER_STORE = profileStore('midnight-bench-account');
+export const AGENT_STORE = profileStore('midnight-bench-agent');
 
 export type AccountProviders = MidnightProviders<AccountCircuitId, string, AccountPrivateState>;
 

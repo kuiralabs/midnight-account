@@ -186,8 +186,10 @@ export const sentCoinOf = (coin: SealedCoin, amount: bigint): SealedCoin => ({
   value: amount,
 });
 
-export const changeCoinOf = (coin: SealedCoin, amount: bigint): SealedCoin | undefined =>
-  coin.value === amount ? undefined : { nonce: evolvedNonce(CHANGE_NONCE_DOMAIN, coin.nonce), color: coin.color, value: coin.value - amount };
+export const changeCoinOf = (coin: SealedCoin, amount: bigint): SealedCoin | undefined => {
+  if (amount > coin.value) throw new Error(`a spend of ${amount} from a coin of ${coin.value} is not possible`);
+  return coin.value === amount ? undefined : { nonce: evolvedNonce(CHANGE_NONCE_DOMAIN, coin.nonce), color: coin.color, value: coin.value - amount };
+};
 
 // The wallet-local store the `held_coin` witness reads holds one coin per
 // color: of the unspent coins of a color, the largest.

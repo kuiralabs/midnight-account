@@ -2,7 +2,7 @@
 // maintenance updates (src/maintenance.ts), retires the maintenance authority
 // with the last of them, then checks that every entry point on chain holds
 // the key this build compiled and that no authority remains. Run on its own, it completes the
-// account recorded in chain/.state/owner.json, so an interrupted deploy
+// account recorded in the profile's owner.json, so an interrupted deploy
 // resumes where it stopped.
 
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk
 import { ACCOUNT_CIRCUITS, compiledAccount } from '../src/account.ts';
 import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
 import { insertMissingVerifierKeys } from '../src/maintenance.ts';
+import { stateFile } from '../src/profile.ts';
 import { type AccountProviders, OWNER_STORE, PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 
 // Inserts the missing keys and retires the maintenance authority with the
@@ -28,7 +29,7 @@ export const completeDeploy = async (providers: AccountProviders, address: strin
 };
 
 if (import.meta.main) {
-  const owner: { readonly contractAddress: string } = JSON.parse(readFileSync(new URL('../.state/owner.json', import.meta.url), 'utf8'));
+  const owner: { readonly contractAddress: string } = JSON.parse(readFileSync(stateFile('owner.json'), 'utf8'));
   const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, GENESIS_SEED);
   await wallet.start(true);
   try {
