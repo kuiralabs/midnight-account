@@ -15,7 +15,9 @@ today) is summarised at the end.
    - It lives in a repository of its own, as `arc-mandate` does, and depends
      on this repository's library.
    - It keeps Arc's tool names (`get_pairing_address`, `check_allowance`,
-     `pay`), so one agent skill works on both chains.
+     `pay`) and the shape of Arc's MCP instructions, so an agent works the
+     same way on both chains. Arc ships no separate skill: its guidance is
+     the instructions every MCP client receives.
    - It installs with `npx` and `claude mcp add`, like Arc.
 2. **Fees.** The connector holds only grant keys, never Night. Once `mn` is
    on ledger 9 (in progress in another session, on a branch to be shared),
@@ -120,6 +122,10 @@ today) is summarised at the end.
   - **The account.** A grant id is bound to the owner's account, so the
     agent is told the account once, at pairing. Arc's agent instead finds
     its grant through an event, by its own address.
+  - **Instructions aligned with Arc's.** The same five-step path, in the
+    owner CLI's words, and the same rules for checking, naming the account,
+    refusals and cost. A test keeps every tool and owner command they name
+    real.
   - **First version done and run end to end through MCP.**
     - `get_pairing_address`, `check_allowance`, and `receive_grant` for the
       owner's fallback link.
