@@ -11,8 +11,8 @@ import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk
 import { ACCOUNT_CIRCUITS, compiledAccount } from '../src/account.ts';
 import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
 import { insertMissingVerifierKeys } from '../src/maintenance.ts';
-import { stateFile } from '../src/profile.ts';
-import { type AccountProviders, OWNER_STORE, PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
+import { OWNER_PATHS, stateFile } from '../src/profile.ts';
+import { type AccountProviders, PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 
 // Inserts the missing keys and retires the maintenance authority with the
 // last of them (the grants draft section 6.7 MUST), then checks the result.
@@ -33,7 +33,7 @@ if (import.meta.main) {
   const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, GENESIS_SEED);
   await wallet.start(true);
   try {
-    const providers = accountProviders(wallet, OWNER_STORE);
+    const providers = accountProviders(wallet, OWNER_PATHS);
     providers.privateStateProvider.setContractAddress(owner.contractAddress);
     await completeDeploy(providers, owner.contractAddress);
   } finally {

@@ -1,0 +1,38 @@
+{
+  // The chain package as published: the modules a client builds on, as
+  // JavaScript and declarations. The owner session, the roster, the bench's
+  // agent and the profiles keep their records in chain/.state/ and act with
+  // the genesis wallets, so they stay repo tools and are not built.
+  //
+  // A build overwrites dist/ in place, never empties it first, so a process
+  // running from it meanwhile keeps working; packing starts from a clean one.
+  //
+  // The compiled contract the modules parse ledger state with is copied
+  // beside them by scripts/copyContract.ts; its proving keys and ZKIR are
+  // not: a client fetches those and passes their directory as
+  // ProviderPaths.artefacts (midnight-mandate's artifact cache).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": ".",
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": [],
+  "files": [
+    "src/account.ts",
+    "src/coins.ts",
+    "src/compose.ts",
+    "src/connect.ts",
+    "src/deposit.ts",
+    "src/device.ts",
+    "src/grantee.ts",
+    "src/indexer.ts",
+    "src/localnet.ts",
+    "src/mailbox.ts",
+    "src/maintenance.ts",
+    "src/providers.ts",
+    "src/reader.ts"
+  ]
+}

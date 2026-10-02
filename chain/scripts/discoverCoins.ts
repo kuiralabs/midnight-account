@@ -1,7 +1,7 @@
 // MIP-0012 section 6.5 on chain: rebuilds the account's coin store from the
 // inbox and the ledger's zswap events alone, and prints what it found.
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { openSession } from '../src/session.ts';
 
 const session = await openSession();

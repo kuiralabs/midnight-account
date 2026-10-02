@@ -36,7 +36,7 @@ import {
   viewMatchesEncKey,
   x25519KeyPair,
   x25519PublicOf,
-} from '../../src/index.ts';
+} from '@kuiralabs/midnight-account';
 import { createUnprovenCallTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { SucceedEntirely, type VersionedFinalizedTransaction } from '@midnight-ntwrk/midnight-js-types';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
@@ -46,8 +46,8 @@ import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './
 import { type ShieldedAddress, connect } from './connect.ts';
 import { type Grantee, freshGrantee, granteeFromVault } from './grantee.ts';
 import { AGENT_FEE_SEED } from './localnet.ts';
-import { ensureStateDir, stateFile } from './profile.ts';
-import { AGENT_STORE, PRIVATE_STATE_ID } from './providers.ts';
+import { AGENT_PATHS, PAYEE_PATHS, ensureStateDir, stateFile } from './profile.ts';
+import { PRIVATE_STATE_ID } from './providers.ts';
 
 export const AGENT_VAULT = stateFile('agent.json');
 export const GRANT_REQUEST = stateFile('grant-request.json');
@@ -147,7 +147,7 @@ export const openAgent = async (slot: number, { mailboxOnly = false }: AgentOpti
   const self: Bytes32 = fromHex(vault.account, 32);
   const grantId = grantIdFor(self, grantee.key, vault.clientId, slot);
   const readSecret = fromHex(vault.readSecret, 32);
-  const connection = await connect(vault.account, AGENT_FEE_SEED, AGENT_STORE);
+  const connection = await connect(vault.account, AGENT_FEE_SEED, AGENT_PATHS);
   const { account, providers, readLedger } = connection;
 
   // What the agent knows of its grant: from the grant mailbox on chain when
@@ -300,7 +300,7 @@ export const openAgent = async (slot: number, { mailboxOnly = false }: AgentOpti
     await settleSpent();
     const send = await unprovenContractSpend(coin, fromHex(payee, 32), amount);
     const sent = sentCoinOf(coin, amount);
-    const composed = await withClaim(await payeeProviders(connection.wallet, payee), payee, sent, send);
+    const composed = await withClaim(await payeeProviders(connection.wallet, payee, PAYEE_PATHS), payee, sent, send);
     markPending(amount);
     try {
       const finalized = await submitComposed(providers, composed);

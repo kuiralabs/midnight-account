@@ -21,7 +21,7 @@ The decisions marked **open** are the user's.
 | Repository | Path | What it is |
 |---|---|---|
 | midnight-bench | `~/Development/midnight-bench` | An independent implementation of MIP-0012 (custody), MIP-0013 (device authorisation), Passport's signature-schemes draft and scoped-grants draft: a 30-circuit account contract (`contract/Account.compact`), a runtime-free TypeScript library (`src/`), and a ledger-9 localnet package (`chain/`) |
-| midnight-mandate | `~/Development/midnight-mandate` | `@kuiralabs/midnight-mandate`, the Midnight counterpart of `@kuiralabs/arc-mandate`: an MCP connector that lets an agent spend inside a scoped grant on an account. It links midnight-bench with `file:` dependencies |
+| midnight-mandate | `~/Development/midnight-mandate` | `@kuiralabs/midnight-mandate`, the Midnight counterpart of `@kuiralabs/arc-mandate`: an MCP connector that lets an agent spend inside a scoped grant on an account. It links midnight-bench's two packages, `@kuiralabs/midnight-account` (the library) and `@kuiralabs/midnight-account-chain` (the chain code), with `file:` dependencies, and runs their built JavaScript (`npm run build` in each) |
 | midnight-wallet-cli | `~/Development/tech-moderator/midnight-wallet-cli` | `mn`, your repository: today on ledger 8 |
 
 Read first:
@@ -198,14 +198,16 @@ Each is written up with a reproduction in `midnight-bench/docs/findings/`:
   `contractActions` subscription and each transaction's `zswapLedgerEvents`
   (`chain/src/coins.ts`).
 - **Proving keys.** Grant circuits need 94 to 224 MB each. The connector
-  will fetch them on first use and cache them.
+  fetches them once, checks them against its pinned build and the account
+  on chain, and caches them (`npm run artifacts`). The chain package takes
+  their directory as a parameter, since it ships without them.
 
 ## 8. Checking it still works
 
 ```
 cd ~/Development/midnight-bench/chain/infra && docker compose up -d
 cd ~/Development/midnight-bench && npm test                # 312 tests
-cd ~/Development/midnight-mandate && npm test && npm run e2e   # 13 tests; e2e ~15 min, through MCP
+cd ~/Development/midnight-mandate && npm test && npm run e2e   # 21 tests; e2e ~15 min, through MCP
 cd ~/Development/midnight-bench/chain && node cli/owner.ts status
 ```
 
@@ -218,9 +220,10 @@ link, then revokes the grant and checks the re-request.
 - **The k1 owner key's derivation path**, in `mn`.
 - **The fee wallet's consent policy** for an agent, for example fee-only
   balancing.
-- **Exhausted grants on the test account.** It holds grants spent to their
-  cap, plus one left by an early e2e run. Each makes every owner rotation
-  slower. Clearing them, one by one or with revoke-all, is a destructive
-  change and hasn't been done.
+- **Test grants on the accounts.** Account A's grants spent to their cap
+  have expired, so rotations no longer re-seal to them. One live grant, left
+  by an early e2e run, expires on 2026-10-02. `revoke-exhausted` revokes
+  grants spent to their cap with one rotation; it has run on the k1
+  account's test grant.
 - **Publishing.** midnight-bench's library has to be published before
   midnight-mandate can be. Nothing has been published or pushed.

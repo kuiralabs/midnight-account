@@ -6,6 +6,8 @@
 //   BENCH_PROFILE=k1 node scripts/deploy.ts k1
 
 import { mkdirSync } from 'node:fs';
+import { ACCOUNT_BUILD } from './account.ts';
+import type { ProviderPaths } from './providers.ts';
 
 // A profile name is a plain directory name, so it can neither escape
 // .state/ nor alias the default profile's directory.
@@ -30,4 +32,11 @@ export const ensureStateDir = (): void => {
 };
 
 // A private-state store name for this profile.
-export const profileStore = (base: string): string => (PROFILE === undefined ? base : `${base}-${PROFILE}`);
+const profileStore = (base: string): string => (PROFILE === undefined ? base : `${base}-${PROFILE}`);
+
+// Each party's providers for this profile, over the repo's own build, which
+// holds its proving keys.
+const pathsFor = (base: string): ProviderPaths => ({ store: profileStore(base), artefacts: ACCOUNT_BUILD });
+export const OWNER_PATHS = pathsFor('midnight-bench-account');
+export const AGENT_PATHS = pathsFor('midnight-bench-agent');
+export const PAYEE_PATHS = pathsFor('midnight-bench-payee');

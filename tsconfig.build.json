@@ -1,0 +1,14 @@
+{
+  // The library as published: JavaScript and declarations, one file per
+  // source file. Sources import each other as `.ts`, which the checkout runs
+  // directly; the rewrite turns those into `.js` for the build.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src/**/*.ts"]
+}

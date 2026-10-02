@@ -85,17 +85,35 @@ today) is summarised at the end.
   issue from a request link, revoke, revoke-all. Run end to end on chain.
 - **Learned on the way.** A rotation re-seals every live read grant,
   including grants already spent to their cap. Revoking such grants keeps
-  rotations cheap, and the owner CLI should suggest it.
+  rotations cheap.
+  - **Done:** `grants` marks the grants spent to their cap. The owner can
+    tell exactly, because it holds each grant's salt and checks the record's
+    spent commitment at the cap.
+  - **Done:** `revoke-exhausted` revokes them together, with one rotation.
+    A read-only grant never counts as spent to its cap, since it was never
+    meant to pay.
+  - **Expired grants** are not re-sealed at all, so they cost nothing.
 - **Step 3, the connector,** in a repository of its own, `midnight-mandate`.
   Decided:
   - **Dependencies.** Arc's connector set (MCP SDK, zod, qrcode-terminal),
     and the Midnight stack midnight-bench already pins, reached through
     midnight-bench.
-  - **Linking.** midnight-bench is a local `file:` dependency until it is
-    published.
-  - **Proving keys** are fetched on first use, verified against the
-    verifier keys on chain, and cached. A JubJub agent's coin-key payment
-    needs one 94 MB key.
+  - **Linking.** midnight-bench is two packages, linked with local `file:`
+    dependencies until they are published:
+    - `@kuiralabs/midnight-account`: the runtime-free library, whose only
+      runtime dependency is `@noble/curves`.
+    - `@kuiralabs/midnight-account-chain`: the ledger-9 chain code, with the
+      compiled contract's JavaScript but no proving keys.
+
+    Both build to JavaScript and stay `private` until you publish them. The
+    chain package carries only what a client builds on: the reader, the
+    connection and composition code, with the proving keys' location passed
+    in, on the local network for now. The owner session, the roster and the bench's own agent stay tools
+    of the repository. Publishing replaces the chain package's local link to
+    the library with a version range.
+  - **Proving keys** are fetched once, verified against the pinned build
+    and the verifier keys on chain, and cached. A JubJub agent's coin-key
+    payment needs one 94 MB key.
   - **Fees wait for `mn` on ledger 9.** The first version pairs and reads
     the allowance, neither of which costs a fee. `pay` comes with the `mn`
     branch.
@@ -111,6 +129,17 @@ today) is summarised at the end.
       on chain.
     - Its keys are created once, and kept per account.
     - Expiry is judged by block time.
+  - **Proving artifacts done.** `npm run artifacts` fetches them ahead of
+    the first payment from `MIDNIGHT_MANDATE_ARTIFACTS` (a URL or an
+    absolute directory); `pay` will run the same check when it comes. Every
+    file must match the pinned build's manifest, the pin must be the build
+    the chain package carries, and every verifier key must match the one on
+    chain. midnight-js's own artifact provider reads the cache.
+    - **Hosting is still the user's decision.** The host must serve
+      compactc's layout, a `keys/` and a `zkir/` path under one base URL; a
+      static host or a bucket does, and so does a URL signed for that whole
+      prefix. A URL signed per object does not, and neither does a GitHub
+      release as it stands: its assets are one flat list.
 
 ## Background
 

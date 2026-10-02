@@ -8,7 +8,7 @@
 //   node scripts/issueGrant.ts [seconds until the grant expires]
 
 import { randomBytes } from 'node:crypto';
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { readGrantRequest } from '../src/agent.ts';
 import { DEFAULT_LIMITS, issueReadGrant, termsFor } from '../src/issuance.ts';
 import { openSession } from '../src/session.ts';

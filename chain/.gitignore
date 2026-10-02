@@ -3,3 +3,4 @@ managed/
 .state/
 midnight-level-db/
 logs/
+dist/

@@ -4,14 +4,13 @@
 // against the grant record, and rebuilds its scope. The off-chain fallback
 // carries the same sealed message and is read the same way.
 
-import { type Bytes32, type GrantScope, openMailbox, verifyMailboxMessage } from '../../src/index.ts';
+import { type Bytes32, type GrantScope, openMailbox, verifyMailboxMessage } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
-import type { Session } from './session.ts';
 
 // Appends a sealed message to the account's inbox, one gated `append_inbox`
-// per part.
-export const appendToMailbox = async (session: Session, parts: readonly Uint8Array[]): Promise<void> => {
-  for (const part of parts) await session.calls.appendInbox(part);
+// (the owner session's call) per part, in order.
+export const appendToMailbox = async (appendInbox: (entry: Uint8Array) => Promise<unknown>, parts: readonly Uint8Array[]): Promise<void> => {
+  for (const part of parts) await appendInbox(part);
 };
 
 export type MailboxGrant = { readonly scope: GrantScope; readonly encSecret: Bytes32 };

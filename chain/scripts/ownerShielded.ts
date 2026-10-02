@@ -6,8 +6,8 @@
 // 4. walk again, and check that the ledger has the old coin spent and the
 //    change held at the index the walk reports.
 
-import type { HeldCoin } from '../../src/index.ts';
-import { fromHex, hexOf } from '../../src/index.ts';
+import type { HeldCoin } from '@kuiralabs/midnight-account';
+import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { changeCoinOf } from '../src/coins.ts';
 import { timed } from '../src/connect.ts';
 import { openSession } from '../src/session.ts';

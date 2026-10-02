@@ -27,11 +27,11 @@ import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-r
 import { ContractDeploy, ContractState, Intent, Transaction } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk/testkit-js';
-import { type Arm, ARMS, type Point, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, k1PublicKey, k1SecretKey, sha256, v1PublicKey, v1SecretKey } from '../../src/index.ts';
+import { type Arm, ARMS, type Point, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, k1PublicKey, k1SecretKey, sha256, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from '../src/account.ts';
 import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
-import { OWNER_STORE, PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
-import { ensureStateDir } from '../src/profile.ts';
+import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
+import { OWNER_PATHS, ensureStateDir } from '../src/profile.ts';
 import { OWNER_RECORD, type OwnerRecord } from '../src/session.ts';
 import { completeDeploy } from './completeDeploy.ts';
 
@@ -85,7 +85,7 @@ try {
   const boot = sha256(bootCommitmentPreimage(arm, bootSalt, device.pk));
   const encryption = accountEncryptionKeyPair();
 
-  const providers = accountProviders(wallet, OWNER_STORE);
+  const providers = accountProviders(wallet, OWNER_PATHS);
 
   // The constructor's state, with every entry point, and the maintenance
   // authority's key.

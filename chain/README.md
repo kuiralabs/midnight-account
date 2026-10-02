@@ -51,7 +51,7 @@ docker compose up -d
 Compile with keys, then deploy:
 
 ```
-npm install
+npm install                        # after npm install in the repository root, which builds the library
 npm run compile                    # 30 circuits, about 4 GB of proving keys
 node scripts/deploy.ts
 ```
@@ -121,7 +121,7 @@ it. Each one proves on the local proof server and submits to the node:
 | `scripts/revokeGrant.ts <slot>` | owner | `revoke_grant`, then the rotation and re-seals section 8 item 6 asks |
 | `scripts/revokeAllGrants.ts` | owner | `revoke_all_grants`, then the rotation |
 | `scripts/agentStatus.ts [slot] [--mailbox-only]` | agent | what the agent sees of its grant, and where it learned it |
-| `cli/owner.ts <command>` | owner | the owner's command line: `status`, `grants`, `issue <link> [--yes]`, `revoke <id \| slot>`, `revoke-all`, each with `--json` |
+| `cli/owner.ts <command>` | owner | the owner's command line: `status`, `grants`, `issue <link> [--yes]`, `revoke <id \| slot>`, `revoke-all`, `revoke-exhausted [<id>...] [--yes]`, each with `--json` |
 
 Each account is a profile (`src/profile.ts`). The first account's records
 are in `.state/`. Another account is deployed and driven under its own

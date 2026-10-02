@@ -36,11 +36,12 @@ import {
   readPkHash,
   readPkRefusal,
   sealMailbox,
-} from '../../src/index.ts';
+} from '@kuiralabs/midnight-account';
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
 import { type IssuedResponse, writeGrantResponse } from './agent.ts';
 import { timed } from './connect.ts';
 import { appendToMailbox } from './mailbox.ts';
+import { opensSpentCommit } from './reader.ts';
 import { stateFile } from './profile.ts';
 import type { Session } from './session.ts';
 
@@ -166,7 +167,7 @@ const openRoster = (session: Session) => {
     const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret() });
     const response: IssuedResponse = { grantId, slot: entry.slot, parts };
     writeGrantResponse(response);
-    await timed(`grant mailbox: append_inbox x${parts.length} (${session.device.arm})`, () => appendToMailbox(session, parts));
+    await timed(`grant mailbox: append_inbox x${parts.length} (${session.device.arm})`, () => appendToMailbox(session.calls.appendInbox, parts));
     return response;
   };
 
@@ -305,24 +306,48 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   return response;
 };
 
-// Section 7.1, then section 8 item 6. The grant is named by id, or by a slot
-// that holds exactly one.
+// Section 7.1, then section 8 item 6, for one grant or several: every grant
+// is revoked first, then one rotation follows, so revoking many costs one
+// rotation, not one each. A grant is named by id, or by a slot that holds
+// exactly one.
 //
-// `beforeRotation` runs once the revocation has landed and before the
-// rotation, the window in which only the revocation separates the delegate
-// from the account.
-export const revokeReadGrant = async (session: Session, grantIdOrSlot: string, beforeRotation?: () => Promise<void>): Promise<Bytes32> => {
+// `beforeRotation` runs once the revocations have landed and before the
+// rotation, the window in which only a revocation separates a delegate from
+// the account.
+export const revokeReadGrants = async (session: Session, grantIdsOrSlots: readonly string[], beforeRotation?: () => Promise<void>): Promise<readonly Bytes32[]> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
-  const entry = roster.target(grantIdOrSlot);
-  roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
-  roster.oweRotation('rotate after revocation');
-  const grantId = fromHex(entry.grantId, 32);
-  await timed(`revoke_grant (${session.device.arm})`, () => session.calls.revokeGrant(grantId));
+  const entries = grantIdsOrSlots.map((target) => roster.target(target));
+  for (const entry of entries) roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
+  roster.oweRotation(entries.length === 1 ? 'rotate after revocation' : `rotate after ${entries.length} revocations`);
+  const grantIds = entries.map((entry) => fromHex(entry.grantId, 32));
+  for (const grantId of grantIds) await timed(`revoke_grant (${session.device.arm})`, () => session.calls.revokeGrant(grantId));
   await beforeRotation?.();
   await roster.settleOwedRotation();
+  return grantIds;
+};
+
+export const revokeReadGrant = async (session: Session, grantIdOrSlot: string, beforeRotation?: () => Promise<void>): Promise<Bytes32> => {
+  const [grantId] = await revokeReadGrants(session, [grantIdOrSlot], beforeRotation);
+  if (grantId === undefined) throw new Error('nothing was revoked');
   return grantId;
 };
+
+// Whether a grant may spend at all: a read-only grant (no spend operation, or
+// a cap of 0) is spent to its cap from the start, and is still worth keeping.
+const canSpend = ({ scope }: LedgerGrantRecord): boolean =>
+  (scope.op_withdraw_unshielded || scope.op_withdraw_shielded || scope.op_withdraw_shielded_to_contract) && scope.cap > 0n;
+
+// The live read grants in `state` that may spend and are spent to their cap:
+// they can never pay again, yet every rotation still re-seals to them. The
+// owner holds each grant's salt in the roster, so whether the record's spent
+// commitment opens at the cap is exact, not a guess.
+export const exhaustedGrants = (state: Ledger): readonly RosterEntry[] =>
+  listRoster().filter((entry) => {
+    if (entry.status !== 'issued' || entry.scope === undefined) return false;
+    const record = liveRecord(state, entry.grantId);
+    return record !== undefined && canSpend(record) && opensSpentCommit(scopeFromJson(entry.scope), record.spent_commit, record.scope.cap);
+  });
 
 // Section 7.2, then section 8 item 6: no grant survives, so the rotation
 // re-seals to none. The rotation is owed whatever the roster lists, since a

@@ -6,11 +6,12 @@
 //
 //   node scripts/ownerPayContract.ts <payee contract address>
 
-import { type HeldCoin, fromHex, hexOf } from '../../src/index.ts';
+import { type HeldCoin, fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { changeCoinOf, contractCoinCommitment, sentCoinOf, transactionOutputs } from '../src/coins.ts';
 import { payeeProviders, submitComposed, withClaim } from '../src/compose.ts';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { timed } from '../src/connect.ts';
+import { PAYEE_PATHS } from '../src/profile.ts';
 import { openSession } from '../src/session.ts';
 
 const NIGHT = new Uint8Array(32);
@@ -32,7 +33,7 @@ try {
   if (change !== undefined) session.expectChange(change);
   const send = await session.calls.unprovenWithdrawShieldedToContract(payeeAddress, AMOUNT, coin);
   const sent = sentCoinOf(coin, AMOUNT);
-  const composed = await withClaim(await payeeProviders(session.wallet, payee), payee, sent, send);
+  const composed = await withClaim(await payeeProviders(session.wallet, payee, PAYEE_PATHS), payee, sent, send);
   const finalized = await timed(`composed ${send.circuitId} + deposit_shielded`, () => submitComposed(session.providers, composed)).finally(send.landed);
   if (finalized.status !== SucceedEntirely) throw new Error(`the composed payment did not succeed entirely: ${finalized.status}`);
   console.log(`  tx ${finalized.txHash}, block ${finalized.blockHeight}, status ${finalized.status}`);

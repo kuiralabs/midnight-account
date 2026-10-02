@@ -4,7 +4,7 @@
 //
 //   node scripts/revokeGrant.ts <grant id | slot>
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { revokeReadGrant } from '../src/issuance.ts';
 import { openSession } from '../src/session.ts';
 

@@ -4,18 +4,21 @@
 
 import type { MidnightProviders } from '@midnight-ntwrk/midnight-js-types';
 import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
-import { ACCOUNT_ARTEFACTS, type AccountCircuitId, type AccountPrivateState } from './account.ts';
+import type { AccountCircuitId, AccountPrivateState } from './account.ts';
 import { LOCALNET } from './localnet.ts';
-import { profileStore } from './profile.ts';
 
 export const PRIVATE_STATE_ID = 'account';
-export const OWNER_STORE = profileStore('midnight-bench-account');
-export const AGENT_STORE = profileStore('midnight-bench-agent');
 
 export type AccountProviders = MidnightProviders<AccountCircuitId, string, AccountPrivateState>;
 
-export const accountProviders = (wallet: MidnightWalletProvider, store: string): AccountProviders =>
+// Where one party's providers keep and find things: its private-state store,
+// and the directory of the account's proving artefacts, laid out as compactc's
+// output (keys/, zkir/, compiler/contract-manifest.json), which midnight-js
+// checks every file against as it reads it.
+export type ProviderPaths = { readonly store: string; readonly artefacts: string };
+
+export const accountProviders = (wallet: MidnightWalletProvider, { store, artefacts }: ProviderPaths): AccountProviders =>
   initializeMidnightProviders<AccountCircuitId, AccountPrivateState>(wallet, LOCALNET, {
     privateStateStoreName: store,
-    zkConfigPath: ACCOUNT_ARTEFACTS,
+    zkConfigPath: artefacts,
   });

@@ -1,7 +1,7 @@
 // A shielded deposit into the account (MIP-0012 section 6.2), paid from the
 // owner's fee wallet, which holds shielded Night; anyone may deposit.
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { timed } from '../src/connect.ts';
 import { depositShielded } from '../src/deposit.ts';
 import { openSession } from '../src/session.ts';

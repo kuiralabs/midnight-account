@@ -3,7 +3,7 @@
 // enc_key as read from chain.
 
 import { randomBytes } from 'node:crypto';
-import { type SealedCoin, sealInboxEntry } from '../../src/index.ts';
+import { type SealedCoin, sealInboxEntry } from '@kuiralabs/midnight-account';
 import type { Connection } from './connect.ts';
 
 // Night, the native token, is the all-zero color.

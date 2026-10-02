@@ -23,7 +23,7 @@ import {
   signV1,
   v1PublicKey,
   v1SecretKey,
-} from '../../src/index.ts';
+} from '@kuiralabs/midnight-account';
 import { toJubjubPoint, toSecp256k1Point } from './device.ts';
 import type { JubjubPoint, Secp256k1Point } from '@midnight-ntwrk/compact-runtime';
 

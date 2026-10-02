@@ -31,22 +31,21 @@ import {
 } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import type { MidnightWalletProvider } from '@midnight-ntwrk/testkit-js';
-import { type SealedCoin, fromHex, sealInboxEntry } from '../../src/index.ts';
+import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-account';
 import { ledger } from '../managed/Account/contract/index.js';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
-import { profileStore } from './profile.ts';
-import { type AccountProviders, PRIVATE_STATE_ID, accountProviders } from './providers.ts';
+import { type AccountProviders, PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
 
-const PAYEE_STORE = profileStore('midnight-bench-payee');
 const CLAIM_CIRCUIT = 'deposit_shielded';
 
 export type UnprovenCall = { readonly circuitId: AccountCircuitId; readonly unprovenTx: UnprovenTransaction };
 
 // Providers for the payee's call, over the payer's wallet. The claim reads no
-// private state, so the payee's store starts, and stays, empty.
-export const payeeProviders = async (wallet: MidnightWalletProvider, payee: string): Promise<AccountProviders> => {
-  const providers = accountProviders(wallet, PAYEE_STORE);
+// private state, so the payee's store (its own, never the payer's) starts, and
+// stays, empty.
+export const payeeProviders = async (wallet: MidnightWalletProvider, payee: string, paths: ProviderPaths): Promise<AccountProviders> => {
+  const providers = accountProviders(wallet, paths);
   providers.privateStateProvider.setContractAddress(payee);
   await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
   return providers;

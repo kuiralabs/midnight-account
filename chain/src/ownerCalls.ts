@@ -4,7 +4,7 @@
 // holder's use counter from the `devices` set (MIP-0013 section 4), so a call
 // that failed in part can never leave it wrong.
 
-import { type Bytes32, type GrantScope, type HeldCoin, type Point, issueArguments, issueCall, pointCoordinates } from '../../src/index.ts';
+import { type Bytes32, type GrantScope, type HeldCoin, type Point, issueArguments, issueCall, pointCoordinates } from '@kuiralabs/midnight-account';
 import { createUnprovenCallTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import type { UnprovenCall } from './compose.ts';

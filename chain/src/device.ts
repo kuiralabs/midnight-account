@@ -18,7 +18,7 @@ import {
   signK1Digest,
   signV1,
   v1PublicKey,
-} from '../../src/index.ts';
+} from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
 
 export const toJubjubPoint = (point: Point): JubjubPoint => constructJubjubPoint(point.x, point.y);

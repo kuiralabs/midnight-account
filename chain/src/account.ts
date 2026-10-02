@@ -1,15 +1,17 @@
 // The account contract as midnight-js takes it: the 0.35.0 build of
-// ../contract/Account.compact (npm run compile), its `held_coin` witness over
-// the wallet-local coin store, and its proving artefacts on disk.
+// ../contract/Account.compact (npm run compile) and its `held_coin` witness
+// over the wallet-local coin store.
 
 import { fileURLToPath } from 'node:url';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
 import { Contract, type Ledger } from '../managed/Account/contract/index.js';
 
-// The directory holding the build's keys and zkir, which the zk-config
-// provider and the compiled contract both read.
-export const ACCOUNT_ARTEFACTS = fileURLToPath(new URL('../managed/Account', import.meta.url));
+// This package's compiled contract, in compactc's output layout. In the repo
+// it is the whole build, proving keys and ZKIR included; built for a client,
+// it holds only the contract and its manifest, and the client brings the keys
+// (ProviderPaths in providers.ts).
+export const ACCOUNT_BUILD = fileURLToPath(new URL('../managed/Account', import.meta.url));
 
 export type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
 
@@ -39,5 +41,5 @@ export const ACCOUNT_CIRCUITS: readonly AccountCircuitId[] = Object.keys(roster)
 
 export const compiledAccount = CompiledContract.make<Contract<AccountPrivateState>>('Account', Contract<AccountPrivateState>).pipe(
   CompiledContract.withWitnesses(witnesses),
-  CompiledContract.withCompiledFileAssets(ACCOUNT_ARTEFACTS),
+  CompiledContract.withCompiledFileAssets(ACCOUNT_BUILD),
 );

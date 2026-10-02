@@ -4,7 +4,7 @@
 //
 //   node scripts/agentStatus.ts [slot] [--mailbox-only]
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { openAgent } from '../src/agent.ts';
 
 const MAILBOX_ONLY = '--mailbox-only';

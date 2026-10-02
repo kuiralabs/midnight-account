@@ -4,14 +4,14 @@
 // and the coin store are not kept anywhere: both are recovered from chain.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { type Arm, type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '../../src/index.ts';
+import { type Arm, type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
 import { connect } from './connect.ts';
 import { JubjubDevice, K256Device, type OwnerDevice, recoverUseCounter } from './device.ts';
 import { GENESIS_SEED } from './localnet.ts';
-import { stateFile } from './profile.ts';
+import { OWNER_PATHS, stateFile } from './profile.ts';
 import { ownerCalls } from './ownerCalls.ts';
-import { OWNER_STORE, PRIVATE_STATE_ID } from './providers.ts';
+import { PRIVATE_STATE_ID } from './providers.ts';
 
 // A rotation's new secret joins `pendingEncryptionSecrets` before the
 // rotation is submitted, and no secret is ever dropped: a rotation that lands
@@ -73,7 +73,7 @@ export type Session = Awaited<ReturnType<typeof openSession>>;
 
 export const openSession = async () => {
   let owner = readOwner();
-  const connection = await connect(owner.contractAddress, GENESIS_SEED, OWNER_STORE);
+  const connection = await connect(owner.contractAddress, GENESIS_SEED, OWNER_PATHS);
   const { self, providers, readLedger } = connection;
   const device: OwnerDevice = owner.deviceArm === 'k1' ? new K256Device(fromHex(owner.deviceSk, 32)) : new JubjubDevice(BigInt(owner.deviceSk));
   const calls = ownerCalls(connection, device);

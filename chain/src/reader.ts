@@ -4,7 +4,7 @@
 // fees, say) needs no wallet at all.
 
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '../../src/index.ts';
+import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type Ledger, ledger } from '../managed/Account/contract/index.js';
 import { queryIndexer } from './indexer.ts';
 import { LOCALNET } from './localnet.ts';
@@ -16,18 +16,23 @@ export type AccountReader = {
   readonly readLedger: () => Promise<Ledger>;
   // The latest block's time: what the chain judges `expires_at` against.
   readonly readBlockTime: () => Promise<Date>;
+  // The verifier key the account holds for a circuit, as deployed, or
+  // undefined when that entry point is blank.
+  readonly readVerifierKey: (circuit: string) => Promise<Uint8Array | undefined>;
 };
 
 export const accountReader = (address: string): AccountReader => {
   const provider = indexerPublicDataProvider({ queryURL: LOCALNET.indexer, subscriptionURL: LOCALNET.indexerWS });
+  const contractState = async () => {
+    const state = await provider.queryContractState(address);
+    if (state === null) throw new Error(`no contract at ${address}`);
+    return state;
+  };
   return {
     address,
     self: fromHex(address, 32),
-    readLedger: async (): Promise<Ledger> => {
-      const state = await provider.queryContractState(address);
-      if (state === null) throw new Error(`no contract at ${address}`);
-      return ledger(state.data);
-    },
+    readLedger: async (): Promise<Ledger> => ledger((await contractState()).data),
+    readVerifierKey: async (circuit: string): Promise<Uint8Array | undefined> => (await contractState()).operation(circuit)?.verifierKey,
     readBlockTime: async (): Promise<Date> => {
       // The indexer reports block timestamps in milliseconds.
       const { block } = await queryIndexer<{ readonly block: { readonly timestamp: number } }>('{ block { timestamp } }');

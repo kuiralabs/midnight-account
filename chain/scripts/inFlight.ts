@@ -12,7 +12,7 @@
 //
 //   node scripts/inFlight.ts <slot> <deposit | revoke>
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { type AgentSession, type ProvedSpend, openAgent } from '../src/agent.ts';
 import { shieldedAddressOf, timed } from '../src/connect.ts';
 import { depositShielded } from '../src/deposit.ts';

@@ -8,13 +8,14 @@
 //   node cli/owner.ts issue <grant request link> [--cap N] [--per-call N] [--max-coin N] [--expires-in SECONDS] [--yes]
 //   node cli/owner.ts revoke <grant id | slot>
 //   node cli/owner.ts revoke-all
+//   node cli/owner.ts revoke-exhausted [<grant id>...] [--yes]
 //
 // Add `--json` to any command. A request link is untrusted input: `issue`
 // shows what it asks for, and signs only with `--yes`.
 
 import { randomBytes } from 'node:crypto';
-import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '../../src/index.ts';
-import { DEFAULT_LIMITS, type GrantLimits, issueReadGrant, listRoster, revokeEveryGrant, revokeReadGrant, termsFor } from '../src/issuance.ts';
+import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '@kuiralabs/midnight-account';
+import { DEFAULT_LIMITS, type GrantLimits, exhaustedGrants, issueReadGrant, listRoster, revokeEveryGrant, revokeReadGrant, revokeReadGrants, termsFor } from '../src/issuance.ts';
 import { type Session, openSession } from '../src/session.ts';
 
 const EXIT_OK = 0;
@@ -26,7 +27,8 @@ const USAGE = `usage: node cli/owner.ts <command> [--json]
   grants                                  every grant on the account, with the roster's view of it
   issue <grant request link> [--cap N] [--per-call N] [--max-coin N] [--expires-in SECONDS] [--yes]
   revoke <grant id | slot>
-  revoke-all`;
+  revoke-all
+  revoke-exhausted [<grant id>...] [--yes]  revoke the live read grants spent to their cap (those named, or all), with one rotation`;
 
 class UsageError extends Error {}
 
@@ -101,6 +103,7 @@ const status = async (session: Session, flags: Flags): Promise<void> => {
 
 const grants = async (session: Session, flags: Flags): Promise<void> => {
   const state = await session.readLedger();
+  const exhausted = new Set(exhaustedGrants(state).map((entry) => entry.grantId));
   const roster = new Map(listRoster().map((entry) => [entry.grantId, entry] as const));
   const now = BigInt(Math.floor(Date.now() / 1000));
   const rows = [...state.grants].map(([id, record]) => {
@@ -117,6 +120,7 @@ const grants = async (session: Session, flags: Flags): Promise<void> => {
       cap: record.scope.cap,
       expiresAt: record.scope.expires_at,
       read: record.scope.read,
+      exhausted: exhausted.has(hexOf(id)),
     };
   });
   report(
@@ -125,9 +129,12 @@ const grants = async (session: Session, flags: Flags): Promise<void> => {
     rows.map(
       (row) =>
         `${row.grantId} slot ${row.slot ?? '?'}: ${row.active ? (row.expired ? 'expired' : 'live') : 'revoked'} (${row.roster}), ` +
-        `${row.nonce} spend(s), per-call ${row.perCallCap}, cap ${row.cap}${row.read ? ', read' : ''}`,
+        `${row.nonce} spend(s), per-call ${row.perCallCap}, cap ${row.cap}${row.read ? ', read' : ''}${row.exhausted ? ', spent to its cap' : ''}`,
     ),
   );
+  if (!flags.isJson && exhausted.size > 0) {
+    console.log(`${exhausted.size} live grant(s) are spent to their cap: they can never pay again, yet every rotation re-seals to them. \`revoke-exhausted\` revokes them with one rotation.`);
+  }
 };
 
 const issue = async (session: Session, flags: Flags): Promise<void> => {
@@ -178,12 +185,44 @@ const revokeAll = async (session: Session, flags: Flags): Promise<void> => {
   report(flags, { revokedAll: true, generation: (await session.readLedger()).grant_generation }, ['revoked every grant']);
 };
 
-const COMMANDS: Readonly<Record<string, (session: Session, flags: Flags) => Promise<void>>> = {
-  status,
-  grants,
-  issue,
-  revoke,
-  'revoke-all': revokeAll,
+// The live read grants spent to their cap, revoked together so the rotation
+// that revocation owes happens once. Shown first, revoked only with --yes:
+// the grants named, each of which must still be spent to its cap, or with
+// none named, every one spent to its cap at that moment (a set that only
+// grows, since spending is never undone).
+const revokeExhausted = async (session: Session, flags: Flags): Promise<void> => {
+  const all = exhaustedGrants(await session.readLedger());
+  const named = flags.positional.slice(1);
+  const notExhausted = named.find((id) => !all.some((entry) => entry.grantId === id));
+  if (notExhausted !== undefined) throw new UsageError(`${notExhausted} is not a live read grant spent to its cap`);
+  const exhausted = named.length === 0 ? all : all.filter((entry) => named.includes(entry.grantId));
+  const ids = exhausted.map((entry) => entry.grantId);
+  const lines = exhausted.map((entry) => `  ${entry.grantId} slot ${entry.slot ?? '?'}`);
+  if (ids.length === 0) {
+    report(flags, { confirmed: flags.isConfirmed, exhausted: [], revoked: [] }, ['no live grant is spent to its cap']);
+    return;
+  }
+  if (!flags.isConfirmed) {
+    report(flags, { confirmed: false, exhausted: ids, revoked: [] }, [
+      `${ids.length} live grant(s) are spent to their cap:`,
+      ...lines,
+      `to revoke exactly these, with one rotation: node cli/owner.ts revoke-exhausted ${ids.join(' ')} --yes`,
+    ]);
+    return;
+  }
+  const revoked = await revokeReadGrants(session, ids);
+  report(flags, { confirmed: true, exhausted: ids, revoked: revoked.map((id) => hexOf(id)) }, [`revoked ${revoked.length} grant(s) spent to their cap, with one rotation:`, ...lines]);
+};
+
+type Command = { readonly run: (session: Session, flags: Flags) => Promise<void>; readonly maxArguments: number };
+
+const COMMANDS: Readonly<Record<string, Command>> = {
+  status: { run: status, maxArguments: 0 },
+  grants: { run: grants, maxArguments: 0 },
+  issue: { run: issue, maxArguments: 1 },
+  revoke: { run: revoke, maxArguments: 1 },
+  'revoke-all': { run: revokeAll, maxArguments: 0 },
+  'revoke-exhausted': { run: revokeExhausted, maxArguments: Number.POSITIVE_INFINITY },
 };
 
 const main = async (): Promise<number> => {
@@ -202,14 +241,18 @@ const main = async (): Promise<number> => {
   }
   const allowed = name === 'issue' ? ISSUE_OPTIONS : new Set<string>();
   const unknown = [...flags.options.keys()].find((option) => !allowed.has(option));
-  if (unknown !== undefined || (flags.isConfirmed && name !== 'issue')) {
+  if (unknown !== undefined || (flags.isConfirmed && name !== 'issue' && name !== 'revoke-exhausted')) {
     console.error(`${name} takes no option ${unknown === undefined ? '--yes' : `--${unknown}`}\n${USAGE}`);
+    return EXIT_USAGE;
+  }
+  if (flags.positional.length - 1 > command.maxArguments) {
+    console.error(`${name} takes ${command.maxArguments === 0 ? 'no argument' : `at most ${command.maxArguments} argument(s)`}: ${flags.positional.slice(1 + command.maxArguments).join(' ')}\n${USAGE}`);
     return EXIT_USAGE;
   }
   let session: Session | undefined;
   try {
     session = await openSession();
-    await command(session, flags);
+    await command.run(session, flags);
     return EXIT_OK;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

@@ -22,7 +22,7 @@ import {
   upgradeFromTransient,
 } from '@midnight-ntwrk/compact-runtime';
 import { Event, type EventDetails, runtimeCoinCommitment, runtimeCoinNullifier } from '@midnight-ntwrk/midnight-js-protocol/ledger';
-import { type Bytes32, type SealedCoin, ascii, fromHex, hexOf, openInboxEntry } from '../../src/index.ts';
+import { type Bytes32, type SealedCoin, ascii, fromHex, hexOf, openInboxEntry } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
 import type { AccountPrivateState, StoredCoin } from './account.ts';
 import { queryIndexer, subscribeIndexer } from './indexer.ts';

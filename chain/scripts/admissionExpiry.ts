@@ -9,7 +9,7 @@
 // Without a hold, it holds until the chain's clock is past `expires_at`.
 
 import { setTimeout as sleep } from 'node:timers/promises';
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { openAgent } from '../src/agent.ts';
 import { shieldedAddressOf, timed } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';

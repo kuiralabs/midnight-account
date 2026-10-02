@@ -7,7 +7,7 @@
 //
 // The grantee key's arm is fixed when the vault is created.
 
-import { ARMS, fromHex, grantRequestLink, hexOf } from '../../src/index.ts';
+import { ARMS, fromHex, grantRequestLink, hexOf } from '@kuiralabs/midnight-account';
 import { requestGrant, writeGrantRequest } from '../src/agent.ts';
 import { shieldedAddressOf } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';

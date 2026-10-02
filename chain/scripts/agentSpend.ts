@@ -8,7 +8,7 @@
 //
 //   node scripts/agentSpend.ts [slot] [--mailbox-only]
 
-import { hexOf } from '../../src/index.ts';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { type AgentSession, openAgent } from '../src/agent.ts';
 import { type DiscoveredCoin, contractCoinCommitment, sentCoinOf, transactionOutputs, userCoinCommitment } from '../src/coins.ts';
 import { type ShieldedAddress, shieldedAddressOf, timed } from '../src/connect.ts';

@@ -5,18 +5,18 @@
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { type EncPublicKey, ZswapSecretKeys } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { MidnightWalletProvider, createDefaultTestLogger, getShieldedSeed } from '@midnight-ntwrk/testkit-js';
-import { type Bytes32, fromHex } from '../../src/index.ts';
+import { type Bytes32, fromHex } from '@kuiralabs/midnight-account';
 import { type Ledger, ledger } from '../managed/Account/contract/index.js';
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { LOCALNET } from './localnet.ts';
-import { PRIVATE_STATE_ID, accountProviders } from './providers.ts';
+import { PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
 
 export type Connection = Awaited<ReturnType<typeof connect>>;
 
-export const connect = async (address: string, walletSeed: string, store: string) => {
+export const connect = async (address: string, walletSeed: string, paths: ProviderPaths) => {
   const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, walletSeed);
   await wallet.start(true);
-  const providers = accountProviders(wallet, store);
+  const providers = accountProviders(wallet, paths);
   providers.privateStateProvider.setContractAddress(address);
   // The coin store is rebuilt from chain by every walk, so each session starts
   // it empty rather than trusting what an earlier one left.
