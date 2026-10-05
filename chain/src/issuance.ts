@@ -41,17 +41,18 @@ import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Accoun
 import { type IssuedResponse, writeGrantResponse } from './agent.ts';
 import { timed } from './connect.ts';
 import { appendToMailbox } from './mailbox.ts';
-import { opensSpentCommit } from './reader.ts';
+import { accountReader, opensSpentCommit } from './reader.ts';
 import { stateFile } from './profile.ts';
 import type { Session } from './session.ts';
 
 const ROSTER = stateFile('roster.json');
 
 // `issuing` is written before `issue_grant` is submitted and `issued` once it
-// lands; `revoking` before a revocation is submitted and `revoked` once the
-// rotation after it is done. `unlisted` is a live read grant found on chain
-// that the roster held no key for, which the owner must reconnect.
-type RosterStatus = 'issuing' | 'issued' | 'revoking' | 'revoked' | 'unlisted';
+// lands, or `abandoned` once it can no longer land; `revoking` before a
+// revocation is submitted and `revoked` once the rotation after it is done.
+// `unlisted` is a live read grant found on chain that the roster held no key
+// for, which the owner must reconnect.
+type RosterStatus = 'issuing' | 'issued' | 'abandoned' | 'revoking' | 'revoked' | 'unlisted';
 
 export type RosterEntry = {
   readonly grantId: string;
@@ -63,7 +64,26 @@ export type RosterEntry = {
   readonly resealPending?: boolean;
   // Every re-seal is recorded (section 8 item 5).
   readonly reseals?: number;
+  // When `issue_grant` was started: in seconds by the wall clock its expiry
+  // is set by, and the account's auth_nonce then, which the record it lands
+  // as carries as `issued_at` or more.
+  readonly issuingSince?: number;
+  readonly issuingFromNonce?: string;
 };
+
+// midnight-js builds every contract call to expire an hour after it is built
+// (`ttlOneHour`), and the node refuses it after that, by block time. The
+// margin covers the moments between recording `issuing` and building the
+// call, and a block clock trailing the wall clock.
+const CALL_TTL_SECONDS = 60 * 60;
+const TTL_MARGIN_SECONDS = 5 * 60;
+export const ISSUE_WINDOW_SECONDS = CALL_TTL_SECONDS + TTL_MARGIN_SECONDS;
+
+// Whether an `issue_grant` started at `issuingSince` could still land at
+// block time `now`, both in seconds.
+export const issueCouldStillLand = (issuingSince: number, now: number): boolean => now <= issuingSince + ISSUE_WINDOW_SECONDS;
+
+const wallClockSeconds = (): number => Math.floor(Date.now() / 1000);
 
 // The scope the owner grants, less the salt and read_pk_hash issuance adds.
 export type ScopeTerms = Omit<GrantScope, 'salt' | 'readPkHash'>;
@@ -235,15 +255,38 @@ const openRoster = (session: Session) => {
   // What an interrupted run left: the view of a grant that landed, a
   // revocation that never landed (retried), the rotation a landed one owes,
   // and re-seals still marked.
+  // An interrupted issue that landed is sealed, or, if its grant is no
+  // longer live, recorded as issued with nothing left to seal. One with
+  // nothing on chain from it (no record, or only an older tombstone) waits
+  // until its call can no longer land, then is abandoned. One recorded before
+  // start times were kept starts its clock now, later than its call was built.
+  const settleInterruptedIssues = async (state: Ledger): Promise<void> => {
+    const issuing = file.entries.filter((candidate) => candidate.status === 'issuing');
+    if (issuing.length === 0) return;
+    const now = Math.floor((await accountReader(session.address).readBlockTime()).getTime() / 1000);
+    for (const entry of issuing) {
+      const live = liveRecord(state, entry.grantId);
+      const record = recordOf(state, entry.grantId);
+      const landed = record !== undefined && (entry.issuingFromNonce === undefined || record.issued_at >= BigInt(entry.issuingFromNonce));
+      if (live !== undefined) {
+        await sealTo(entry, live);
+        update(entry.grantId, (sealed) => ({ ...sealed, status: 'issued' }));
+        console.log(`  sealed the view of the grant at slot ${entry.slot}, which landed in an interrupted run`);
+      } else if (landed) {
+        update(entry.grantId, (lapsed) => ({ ...lapsed, status: 'issued' }));
+        console.log(`  the grant at slot ${entry.slot} landed in an interrupted run and is no longer live: nothing to seal`);
+      } else if (entry.issuingSince === undefined) {
+        update(entry.grantId, (unstamped) => ({ ...unstamped, issuingSince: wallClockSeconds() }));
+      } else if (!issueCouldStillLand(entry.issuingSince, now)) {
+        update(entry.grantId, (lost) => ({ ...lost, status: 'abandoned' }));
+        console.log(`  abandoned the grant at slot ${entry.slot}: its interrupted issue never landed, and no longer can`);
+      }
+    }
+  };
+
   const finishInterrupted = async (): Promise<void> => {
     let state = await session.readLedger();
-    for (const entry of file.entries.filter((candidate) => candidate.status === 'issuing')) {
-      const record = liveRecord(state, entry.grantId);
-      if (record === undefined) continue;
-      await sealTo(entry, record);
-      update(entry.grantId, (issuing) => ({ ...issuing, status: 'issued' }));
-      console.log(`  sealed the view of the grant at slot ${entry.slot}, which landed in an interrupted run`);
-    }
+    await settleInterruptedIssues(state);
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
       if (recordOf(state, entry.grantId)?.active !== true) continue;
       oweRotation('rotate after a retried revocation');
@@ -296,7 +339,17 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
 
   // A re-issue over a revoked id keeps that id's re-seal history.
   const previous = roster.entries().find((listed) => listed.grantId === grantId);
-  const entry: RosterEntry = { grantId, status: 'issuing', slot: request.slot, readPk: hexOf(request.readPk), scope: scopeToJson(scope), reseals: previous?.reseals ?? 0 };
+  const { auth_nonce: authNonce } = await session.readLedger();
+  const entry: RosterEntry = {
+    grantId,
+    status: 'issuing',
+    slot: request.slot,
+    readPk: hexOf(request.readPk),
+    scope: scopeToJson(scope),
+    reseals: previous?.reseals ?? 0,
+    issuingSince: wallClockSeconds(),
+    issuingFromNonce: authNonce.toString(),
+  };
   roster.upsert(entry);
   await timed(`issue_grant (${session.device.arm})`, () => session.calls.issueGrant(fromHex(grantId, 32), scope));
   const record = liveRecord(await session.readLedger(), grantId);

@@ -186,6 +186,10 @@ Neither party can lose track through a crash:
 - **The owner** writes its roster before each step. A read grant is marked
   for re-seal before a rotation blinds it; a new grant is written before it
   is issued. The next run finishes what the last one left.
+- **Interrupted issues.** One that landed is sealed on the next run. One
+  that left nothing on chain is kept as `issuing` while its transaction could
+  still land, an hour plus a margin by midnight-js's expiry, then marked
+  `abandoned`.
 - **Unknown read grants.** A live read grant on chain that the roster holds
   no key for is surfaced as requiring reconnection.
 - **Re-seals** go only to the key the record's `read_pk_hash` names.

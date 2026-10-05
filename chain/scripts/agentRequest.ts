@@ -12,7 +12,9 @@ import { requestGrant, writeGrantRequest } from '../src/agent.ts';
 import { shieldedAddressOf } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
 
-const AGENT_CLIENT_ID = 'mais:bench-agent';
+// The bench agent's origin: a domain Kuira Labs controls, with a label of its
+// own so its grants never share an origin with midnight-mandate's.
+const AGENT_CLIENT_ID = 'rdns:io.github.kuiralabs.bench-agent';
 
 const USAGE = `usage: node scripts/agentRequest.ts <account address> [slot] [${ARMS.join(' | ')}] [payee contract]`;
 const [account, slotArgument = '0', armArgument = 'v1', payeeContract] = process.argv.slice(2);

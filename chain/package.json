@@ -15,6 +15,7 @@
   ],
   "scripts": {
     "compile": "compact compile +0.35.0 --feature-zkir-v3 ../contract/Account.compact managed/Account",
+    "test": "node --test 'test/**/*.test.ts'",
     "pretypecheck": "npm --prefix .. run build",
     "typecheck": "tsc -p .",
     "build": "tsc -p tsconfig.build.json && node scripts/copyContract.ts",
