@@ -12,6 +12,9 @@
 //
 // Add `--json` to any command. A request link is untrusted input: `issue`
 // shows what it asks for, and signs only with `--yes`.
+//
+// runOwner is the same command line for a caller with its own session (one
+// paid by another wallet) and its own place for the result.
 
 import { randomBytes } from 'node:crypto';
 import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '@kuiralabs/midnight-account';
@@ -73,12 +76,16 @@ const limitsFrom = (flags: Flags): GrantLimits => {
   };
 };
 
-// Prints a result: JSON with `--json`, else one line per entry.
-const report = (flags: Flags, result: Readonly<Record<string, unknown>>, lines: readonly string[]): void => {
-  console.log(flags.isJson ? JSON.stringify(result, (_, value) => (typeof value === 'bigint' ? value.toString() : value), 2) : lines.join('\n'));
+// Where a command's result goes. Progress (timings, the roster's steps) is
+// logged apart from it, by the code that does the work.
+export type Out = (text: string) => void;
+
+// Writes a result: JSON with `--json`, else one line per entry.
+const report = (out: Out, flags: Flags, result: Readonly<Record<string, unknown>>, lines: readonly string[]): void => {
+  out(flags.isJson ? JSON.stringify(result, (_, value) => (typeof value === 'bigint' ? value.toString() : value), 2) : lines.join('\n'));
 };
 
-const status = async (session: Session, flags: Flags): Promise<void> => {
+const status = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const state = await session.readLedger();
   const coins = (await session.refreshCoins()).filter((coin) => !coin.isSpent);
   const held = new Map<string, bigint>();
@@ -92,7 +99,7 @@ const status = async (session: Session, flags: Flags): Promise<void> => {
     grants: state.grants.size(),
     held: Object.fromEntries(held),
   };
-  report(flags, result, [
+  report(out, flags, result, [
     `account ${session.address}`,
     `device ${session.device.arm}, use counter ${session.device.useCounter}; ${state.device_count} device(s); auth_nonce ${state.auth_nonce}`,
     `enc_key ${hexOf(state.enc_key)}`,
@@ -101,7 +108,7 @@ const status = async (session: Session, flags: Flags): Promise<void> => {
   ]);
 };
 
-const grants = async (session: Session, flags: Flags): Promise<void> => {
+const grants = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const state = await session.readLedger();
   const exhausted = new Set(exhaustedGrants(state).map((entry) => entry.grantId));
   const roster = new Map(listRoster().map((entry) => [entry.grantId, entry] as const));
@@ -124,6 +131,7 @@ const grants = async (session: Session, flags: Flags): Promise<void> => {
     };
   });
   report(
+    out,
     flags,
     { grants: rows },
     rows.map(
@@ -133,11 +141,11 @@ const grants = async (session: Session, flags: Flags): Promise<void> => {
     ),
   );
   if (!flags.isJson && exhausted.size > 0) {
-    console.log(`${exhausted.size} live grant(s) are spent to their cap: they can never pay again, yet every rotation re-seals to them. \`revoke-exhausted\` revokes them with one rotation.`);
+    out(`${exhausted.size} live grant(s) are spent to their cap: they can never pay again, yet every rotation re-seals to them. \`revoke-exhausted\` revokes them with one rotation.`);
   }
 };
 
-const issue = async (session: Session, flags: Flags): Promise<void> => {
+const issue = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const link = flags.positional[1];
   if (link === undefined) throw new UsageError('issue needs a grant request link');
   let request: GrantRequest;
@@ -160,12 +168,12 @@ const issue = async (session: Session, flags: Flags): Promise<void> => {
   };
   const askedLines = Object.entries(asked).map(([name, value]) => `  ${name}: ${value}`);
   if (!flags.isConfirmed) {
-    report(flags, { confirmed: false, request: asked }, ['the request asks for:', ...askedLines, 're-run with --yes to issue it']);
+    report(out, flags, { confirmed: false, request: asked }, ['the request asks for:', ...askedLines, 're-run with --yes to issue it']);
     return;
   }
   const response = await issueReadGrant(session, request, terms, new Uint8Array(randomBytes(32)));
   const fallback = sealedResponseLink(response);
-  report(flags, { confirmed: true, grantId: hexOf(response.grantId), request: asked, fallbackLink: fallback }, [
+  report(out, flags, { confirmed: true, grantId: hexOf(response.grantId), request: asked, fallbackLink: fallback }, [
     `issued ${hexOf(response.grantId)}:`,
     ...askedLines,
     "the response is in the grant mailbox; if the agent cannot read the chain, give it this link (midnight-mandate's receive_grant takes it):",
@@ -173,16 +181,16 @@ const issue = async (session: Session, flags: Flags): Promise<void> => {
   ]);
 };
 
-const revoke = async (session: Session, flags: Flags): Promise<void> => {
+const revoke = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const target = flags.positional[1];
   if (target === undefined) throw new UsageError('revoke needs a grant id or a slot');
   const grantId = await revokeReadGrant(session, target);
-  report(flags, { revoked: hexOf(grantId) }, [`revoked ${hexOf(grantId)}`]);
+  report(out, flags, { revoked: hexOf(grantId) }, [`revoked ${hexOf(grantId)}`]);
 };
 
-const revokeAll = async (session: Session, flags: Flags): Promise<void> => {
+const revokeAll = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   await revokeEveryGrant(session);
-  report(flags, { revokedAll: true, generation: (await session.readLedger()).grant_generation }, ['revoked every grant']);
+  report(out, flags, { revokedAll: true, generation: (await session.readLedger()).grant_generation }, ['revoked every grant']);
 };
 
 // The live read grants spent to their cap, revoked together so the rotation
@@ -190,7 +198,7 @@ const revokeAll = async (session: Session, flags: Flags): Promise<void> => {
 // the grants named, each of which must still be spent to its cap, or with
 // none named, every one spent to its cap at that moment (a set that only
 // grows, since spending is never undone).
-const revokeExhausted = async (session: Session, flags: Flags): Promise<void> => {
+const revokeExhausted = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const all = exhaustedGrants(await session.readLedger());
   const named = flags.positional.slice(1);
   const notExhausted = named.find((id) => !all.some((entry) => entry.grantId === id));
@@ -199,11 +207,11 @@ const revokeExhausted = async (session: Session, flags: Flags): Promise<void> =>
   const ids = exhausted.map((entry) => entry.grantId);
   const lines = exhausted.map((entry) => `  ${entry.grantId} slot ${entry.slot ?? '?'}`);
   if (ids.length === 0) {
-    report(flags, { confirmed: flags.isConfirmed, exhausted: [], revoked: [] }, ['no live grant is spent to its cap']);
+    report(out, flags, { confirmed: flags.isConfirmed, exhausted: [], revoked: [] }, ['no live grant is spent to its cap']);
     return;
   }
   if (!flags.isConfirmed) {
-    report(flags, { confirmed: false, exhausted: ids, revoked: [] }, [
+    report(out, flags, { confirmed: false, exhausted: ids, revoked: [] }, [
       `${ids.length} live grant(s) are spent to their cap:`,
       ...lines,
       `to revoke exactly these, with one rotation: node cli/owner.ts revoke-exhausted ${ids.join(' ')} --yes`,
@@ -211,10 +219,10 @@ const revokeExhausted = async (session: Session, flags: Flags): Promise<void> =>
     return;
   }
   const revoked = await revokeReadGrants(session, ids);
-  report(flags, { confirmed: true, exhausted: ids, revoked: revoked.map((id) => hexOf(id)) }, [`revoked ${revoked.length} grant(s) spent to their cap, with one rotation:`, ...lines]);
+  report(out, flags, { confirmed: true, exhausted: ids, revoked: revoked.map((id) => hexOf(id)) }, [`revoked ${revoked.length} grant(s) spent to their cap, with one rotation:`, ...lines]);
 };
 
-type Command = { readonly run: (session: Session, flags: Flags) => Promise<void>; readonly maxArguments: number };
+type Command = { readonly run: (session: Session, flags: Flags, out: Out) => Promise<void>; readonly maxArguments: number };
 
 const COMMANDS: Readonly<Record<string, Command>> = {
   status: { run: status, maxArguments: 0 },
@@ -225,10 +233,12 @@ const COMMANDS: Readonly<Record<string, Command>> = {
   'revoke-exhausted': { run: revokeExhausted, maxArguments: Number.POSITIVE_INFINITY },
 };
 
-const main = async (): Promise<number> => {
+// Runs one command and returns its exit code. The session is opened only
+// once the command line is known to be well formed, and always closed.
+export const runOwner = async (argv: readonly string[], open: () => Promise<Session> = openSession, out: Out = console.log): Promise<number> => {
   let flags: Flags;
   try {
-    flags = parse(process.argv.slice(2));
+    flags = parse(argv);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return EXIT_USAGE;
@@ -251,8 +261,8 @@ const main = async (): Promise<number> => {
   }
   let session: Session | undefined;
   try {
-    session = await openSession();
-    await command.run(session, flags);
+    session = await open();
+    await command.run(session, flags, out);
     return EXIT_OK;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
@@ -262,4 +272,4 @@ const main = async (): Promise<number> => {
   }
 };
 
-process.exitCode = await main();
+if (import.meta.main) process.exitCode = await runOwner(process.argv.slice(2));
