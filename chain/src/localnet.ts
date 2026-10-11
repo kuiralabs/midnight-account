@@ -1,6 +1,9 @@
 // The local ledger-9 network of infra/docker-compose.yml: every endpoint the
 // on-chain code uses, in one place. Hosts and ports can be overridden for a
-// network run elsewhere.
+// network run elsewhere, and a caller with its own endpoints (another wallet's
+// tools, say) gives each as a URL: MIDNIGHT_ACCOUNT_NODE_URL,
+// MIDNIGHT_ACCOUNT_INDEXER_URL (the GraphQL endpoint) and
+// MIDNIGHT_ACCOUNT_PROOF_SERVER_URL, all http(s).
 
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import type { EnvironmentConfiguration } from '@midnight-ntwrk/testkit-js';
@@ -30,13 +33,28 @@ export const AGENT_FEE_SEED = '0000000000000000000000000000000000000000000000000
 // A third, whose shielded coin key is the merchant the agent pays.
 export const MERCHANT_SEED = '0000000000000000000000000000000000000000000000000000000000000003';
 
+// An endpoint given as a URL, without a trailing slash; undefined when not given.
+const urlFromEnvironment = (name: string): string | undefined => {
+  const value = process.env[name];
+  if (value === undefined) return undefined;
+  if (!/^https?:\/\//.test(value)) throw new Error(`${name} must be an http(s) URL: ${JSON.stringify(value)}`);
+  return value.replace(/\/+$/, '');
+};
+
+// The WebSocket form of an http(s) URL.
+const webSocketOf = (url: string): string => url.replace(/^http/, 'ws');
+
+const NODE = urlFromEnvironment('MIDNIGHT_ACCOUNT_NODE_URL') ?? `http://${HOST}:${NODE_PORT}`;
+const INDEXER = urlFromEnvironment('MIDNIGHT_ACCOUNT_INDEXER_URL') ?? `http://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}`;
+const PROOF_SERVER = urlFromEnvironment('MIDNIGHT_ACCOUNT_PROOF_SERVER_URL') ?? `http://${HOST}:${PROOF_SERVER_PORT}`;
+
 export const LOCALNET: EnvironmentConfiguration = {
   networkId: NETWORK_ID,
   walletNetworkId: NETWORK_ID,
-  node: `http://${HOST}:${NODE_PORT}`,
-  nodeWS: `ws://${HOST}:${NODE_PORT}`,
-  indexer: `http://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}`,
-  indexerWS: `ws://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}/ws`,
-  proofServer: `http://${HOST}:${PROOF_SERVER_PORT}`,
+  node: NODE,
+  nodeWS: webSocketOf(NODE),
+  indexer: INDEXER,
+  indexerWS: `${webSocketOf(INDEXER)}/ws`,
+  proofServer: PROOF_SERVER,
   faucet: undefined,
 };

@@ -140,7 +140,7 @@ agent's grant spends do the same by the grantee key's arm.
 Four wallets take part: the owner pays from genesis seed `…01`, the agent
 from `…02`, and the merchant is `…03`'s shielded address.
 
-The owner's code also runs over a wallet it did not build. Anything that offers midnight-js's wallet and submit providers (`FeeWallet` in `src/providers.ts`; a wallet behind a DApp connector, say) can pay: `connectOver` makes the connection, `openSessionOver` opens the owner's session on it, and `deployAccount` (`scripts/deploy.ts`) deploys over its providers, on a boot device key the caller may bring (`bootDeviceOf`). Such a caller keeps its accounts' records outside the repo by naming a directory in `MIDNIGHT_BENCH_STATE_DIR`; profiles live under it as they do under `.state/`.
+The owner's code also runs over a wallet it did not build. Anything that offers midnight-js's wallet and submit providers (`FeeWallet` in `src/providers.ts`; a wallet behind a DApp connector, say) can pay. Such a caller imports one module, `driver.ts`: `deployOver` deploys the account on the k1 arm and activates its boot device, on a device key the caller may bring, and is safe to run again (it completes a deploy that stopped part way, and moves aside the record of one that never reached the chain); `runOwnerOver` runs one of the owner's commands and hands back the result. The caller names its endpoints as URLs (`MIDNIGHT_ACCOUNT_NODE_URL`, `MIDNIGHT_ACCOUNT_INDEXER_URL`, `MIDNIGHT_ACCOUNT_PROOF_SERVER_URL`) and keeps its accounts' records outside the repo by naming a directory in `MIDNIGHT_ACCOUNT_STATE_DIR`; profiles live under it as they do under `.state/`.
 
 Nothing is kept that the chain can give back:
 - The owner's device use counter is recovered from the `devices` set.

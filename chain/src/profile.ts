@@ -6,7 +6,7 @@
 //   BENCH_PROFILE=k1 node scripts/deploy.ts k1
 //
 // A caller that keeps accounts of its own (another wallet's tools, say) names
-// a directory outside the repo for all of them with MIDNIGHT_BENCH_STATE_DIR;
+// a directory outside the repo for all of them with MIDNIGHT_ACCOUNT_STATE_DIR;
 // profiles then live under it the same way.
 
 import { mkdirSync } from 'node:fs';
@@ -29,9 +29,9 @@ const profileFromEnvironment = (): string | undefined => {
 export const PROFILE: string | undefined = profileFromEnvironment();
 
 const stateRootFromEnvironment = (): URL | undefined => {
-  const directory = process.env.MIDNIGHT_BENCH_STATE_DIR;
+  const directory = process.env.MIDNIGHT_ACCOUNT_STATE_DIR;
   if (directory === undefined) return undefined;
-  if (!isAbsolute(directory)) throw new Error(`MIDNIGHT_BENCH_STATE_DIR must be an absolute path: ${JSON.stringify(directory)}`);
+  if (!isAbsolute(directory)) throw new Error(`MIDNIGHT_ACCOUNT_STATE_DIR must be an absolute path: ${JSON.stringify(directory)}`);
   return pathToFileURL(directory.endsWith('/') ? directory : `${directory}/`);
 };
 

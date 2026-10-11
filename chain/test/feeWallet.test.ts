@@ -18,7 +18,7 @@ import { type MidnightWalletProvider, initializeMidnightProviders } from '@midni
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
-process.env.MIDNIGHT_BENCH_STATE_DIR = records;
+process.env.MIDNIGHT_ACCOUNT_STATE_DIR = records;
 delete process.env.BENCH_PROFILE;
 // The private-state store is a LevelDB directory under the working directory.
 process.chdir(stores);
@@ -49,7 +49,7 @@ const ACCOUNT = 'ab'.repeat(32);
 const PATHS = { store: 'fee-wallet-test', artefacts: ACCOUNT_BUILD };
 
 describe('the records directory', () => {
-  it('is the one MIDNIGHT_BENCH_STATE_DIR names', () => {
+  it('is the one MIDNIGHT_ACCOUNT_STATE_DIR names', () => {
     assert.equal(fileURLToPath(STATE_DIR), `${records}/`);
     assert.equal(fileURLToPath(OWNER_RECORD), join(records, 'owner.json'));
   });

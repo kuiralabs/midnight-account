@@ -38,7 +38,8 @@ import { OWNER_PATHS, ensureStateDir } from '../src/profile.ts';
 import { OWNER_RECORD, type OwnerRecord } from '../src/session.ts';
 import { completeDeploy } from './completeDeploy.ts';
 
-const TTL_MS = 60 * 60 * 1000;
+// How long the deploy transaction stays valid: after it, a deploy that has not landed never will.
+export const DEPLOY_TTL_MS = 60 * 60 * 1000;
 
 // The deposits and the born arm's eight circuits: the first wave, as the
 // grants draft section 6.7 deploys it.
@@ -112,7 +113,7 @@ export const deployAccount = async (providers: AccountProviders, arm: Arm, devic
 
   const deploy = new ContractDeploy(wave);
   const address = deploy.address;
-  const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined, Intent.new(new Date(Date.now() + TTL_MS)).addDeploy(deploy));
+  const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined, Intent.new(new Date(Date.now() + DEPLOY_TTL_MS)).addDeploy(deploy));
 
   // The address is fixed before submission, so the owner's keys and the
   // authority's key are stored first: a deploy that lands while the script
