@@ -1,12 +1,13 @@
 // The owner's session on the account recorded in the profile's owner.json:
-// the genesis wallet that pays the owner's fees, the owner's own
-// private-state store, and the owner's key material. The device's use counter
-// and the coin store are not kept anywhere: both are recovered from chain.
+// the wallet that pays the owner's fees (the genesis wallet, unless the caller
+// brings a connection over another), the owner's own private-state store, and
+// the owner's key material. The device's use counter and the coin store are
+// not kept anywhere: both are recovered from chain.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { type Arm, type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
-import { connect } from './connect.ts';
+import { type Connection, connect } from './connect.ts';
 import { JubjubDevice, K256Device, type OwnerDevice, recoverUseCounter } from './device.ts';
 import { GENESIS_SEED } from './localnet.ts';
 import { OWNER_PATHS, stateFile } from './profile.ts';
@@ -69,11 +70,16 @@ const matchChain = (record: OwnerRecord, onChainKey: string): OwnerRecord | unde
 const ownerSecrets = (record: OwnerRecord): readonly Bytes32[] =>
   [record.encryptionSecret, ...(record.retiredEncryptionSecrets ?? []), ...(record.pendingEncryptionSecrets ?? [])].map((secret) => fromHex(secret, 32));
 
-export type Session = Awaited<ReturnType<typeof openSession>>;
+export type Session = Awaited<ReturnType<typeof openSessionOver<Connection>>>;
 
-export const openSession = async () => {
+// The owner's session over a connection the caller made, to the account the
+// owner record names: whoever pays the fees, the owner's keys and records are
+// the same.
+export const openSessionOver = async <C extends Connection>(connection: C) => {
   let owner = readOwner();
-  const connection = await connect(owner.contractAddress, GENESIS_SEED, OWNER_PATHS);
+  if (connection.address !== owner.contractAddress) {
+    throw new Error(`the connection is to ${connection.address}, but the owner record is for ${owner.contractAddress}`);
+  }
   const { self, providers, readLedger } = connection;
   const device: OwnerDevice = owner.deviceArm === 'k1' ? new K256Device(fromHex(owner.deviceSk, 32)) : new JubjubDevice(BigInt(owner.deviceSk));
   const calls = ownerCalls(connection, device);
@@ -164,3 +170,7 @@ export const openSession = async () => {
     rotateEncKey,
   };
 };
+
+// The owner's session paid by the genesis wallet, which the scripts that move
+// that wallet's own funds reach as `wallet`.
+export const openSession = async () => openSessionOver(await connect(readOwner().contractAddress, GENESIS_SEED, OWNER_PATHS));

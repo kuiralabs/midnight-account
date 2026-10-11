@@ -140,6 +140,8 @@ agent's grant spends do the same by the grantee key's arm.
 Four wallets take part: the owner pays from genesis seed `…01`, the agent
 from `…02`, and the merchant is `…03`'s shielded address.
 
+The owner's code also runs over a wallet it did not build. Anything that offers midnight-js's wallet and submit providers (`FeeWallet` in `src/providers.ts`; a wallet behind a DApp connector, say) can pay: `connectOver` makes the connection, `openSessionOver` opens the owner's session on it, and `deployAccount` (`scripts/deploy.ts`) deploys over its providers, on a boot device key the caller may bring (`bootDeviceOf`). Such a caller keeps its accounts' records outside the repo by naming a directory in `MIDNIGHT_BENCH_STATE_DIR`; profiles live under it as they do under `.state/`.
+
 Nothing is kept that the chain can give back:
 - The owner's device use counter is recovered from the `devices` set.
 - Both coin stores are rebuilt by the inbox walk on every session.

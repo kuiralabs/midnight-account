@@ -4,8 +4,14 @@
 // with its records directly in chain/.state/.
 //
 //   BENCH_PROFILE=k1 node scripts/deploy.ts k1
+//
+// A caller that keeps accounts of its own (another wallet's tools, say) names
+// a directory outside the repo for all of them with MIDNIGHT_BENCH_STATE_DIR;
+// profiles then live under it the same way.
 
 import { mkdirSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ACCOUNT_BUILD } from './account.ts';
 import type { ProviderPaths } from './providers.ts';
 
@@ -22,7 +28,14 @@ const profileFromEnvironment = (): string | undefined => {
 
 export const PROFILE: string | undefined = profileFromEnvironment();
 
-const STATE_ROOT = new URL('../.state/', import.meta.url);
+const stateRootFromEnvironment = (): URL | undefined => {
+  const directory = process.env.MIDNIGHT_BENCH_STATE_DIR;
+  if (directory === undefined) return undefined;
+  if (!isAbsolute(directory)) throw new Error(`MIDNIGHT_BENCH_STATE_DIR must be an absolute path: ${JSON.stringify(directory)}`);
+  return pathToFileURL(directory.endsWith('/') ? directory : `${directory}/`);
+};
+
+const STATE_ROOT = stateRootFromEnvironment() ?? new URL('../.state/', import.meta.url);
 export const STATE_DIR = PROFILE === undefined ? STATE_ROOT : new URL(`${PROFILE}/`, STATE_ROOT);
 
 export const stateFile = (name: string): URL => new URL(name, STATE_DIR);

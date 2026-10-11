@@ -9,13 +9,13 @@ import { type Bytes32, fromHex } from '@kuiralabs/midnight-account';
 import { type Ledger, ledger } from '../managed/Account/contract/index.js';
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { LOCALNET } from './localnet.ts';
-import { PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
+import { type FeeWallet, PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
 
-export type Connection = Awaited<ReturnType<typeof connect>>;
+export type Connection = Awaited<ReturnType<typeof connectOver>>;
 
-export const connect = async (address: string, walletSeed: string, paths: ProviderPaths) => {
-  const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, walletSeed);
-  await wallet.start(true);
+// A connection over a wallet the caller brings and will close: the account's
+// calls need only that it balances and submits (FeeWallet).
+export const connectOver = async (address: string, wallet: FeeWallet, paths: ProviderPaths, close: () => Promise<void>) => {
   const providers = accountProviders(wallet, paths);
   providers.privateStateProvider.setContractAddress(address);
   // The coin store is rebuilt from chain by every walk, so each session starts
@@ -32,7 +32,15 @@ export const connect = async (address: string, walletSeed: string, paths: Provid
     if (state === null) throw new Error(`no contract at ${address}`);
     return ledger(state.data);
   };
-  return { address, wallet, providers, account, self, readLedger, close: (): Promise<void> => wallet.stop() };
+  return { address, providers, account, self, readLedger, close };
+};
+
+// A connection over the testkit wallet of a seed, which it starts and stops.
+// The scripts that move the wallet's own funds reach it as `wallet`.
+export const connect = async (address: string, walletSeed: string, paths: ProviderPaths) => {
+  const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, walletSeed);
+  await wallet.start(true);
+  return { ...(await connectOver(address, wallet, paths, (): Promise<void> => wallet.stop())), wallet };
 };
 
 // Times one on-chain step and reports it.
