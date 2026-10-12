@@ -43,11 +43,11 @@ import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import { type MailboxGrant, grantFromMessages, readMailbox } from './mailbox.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
-import { type ShieldedAddress, connect } from './connect.ts';
+import { type Connection, type ShieldedAddress, connect } from './connect.ts';
 import { type Grantee, freshGrantee, granteeFromVault } from './grantee.ts';
 import { AGENT_FEE_SEED } from './localnet.ts';
 import { AGENT_PATHS, PAYEE_PATHS, ensureStateDir, stateFile } from './profile.ts';
-import { PRIVATE_STATE_ID } from './providers.ts';
+import { type FeeWallet, PRIVATE_STATE_ID } from './providers.ts';
 
 export const AGENT_VAULT = stateFile('agent.json');
 export const GRANT_REQUEST = stateFile('grant-request.json');
@@ -135,19 +135,29 @@ export const requestGrant = (account: string, clientId: string, slot: number, pa
 // A spend proved and balanced, not yet submitted.
 export type ProvedSpend = { readonly tx: VersionedFinalizedTransaction; readonly amount: bigint };
 
-export type AgentSession = Awaited<ReturnType<typeof openAgent>>;
+export type AgentSession = Awaited<ReturnType<typeof openAgentOver>>;
 
 // The agent's session for its grant at `slot`. With `mailboxOnly`, the
 // response file is ignored: the agent learns its grant from chain alone.
 export type AgentOptions = { readonly mailboxOnly?: boolean };
 
-export const openAgent = async (slot: number, { mailboxOnly = false }: AgentOptions = {}) => {
+// The account the agent's vault names, which its connection must be to.
+export const agentAccount = (): string => readVault().account;
+
+// The agent's session over its own fee wallet.
+export const openAgent = async (slot: number, options: AgentOptions = {}) =>
+  openAgentOver(await connect(agentAccount(), AGENT_FEE_SEED, AGENT_PATHS), slot, options);
+
+// The agent's session over a connection the caller made to the vault's
+// account, with the wallet that pays its fees: the grantee key, the read
+// secret and the running spend are the vault's, whoever pays.
+export const openAgentOver = async (connection: Connection & { readonly wallet: FeeWallet }, slot: number, { mailboxOnly = false }: AgentOptions = {}) => {
   let vault = readVault();
+  if (vault.account !== connection.address) throw new Error(`the connection is to ${connection.address}, not the vault's account ${vault.account}`);
   const grantee = vaultGrantee(vault);
   const self: Bytes32 = fromHex(vault.account, 32);
   const grantId = grantIdFor(self, grantee.key, vault.clientId, slot);
   const readSecret = fromHex(vault.readSecret, 32);
-  const connection = await connect(vault.account, AGENT_FEE_SEED, AGENT_PATHS);
   const { account, providers, readLedger } = connection;
 
   // What the agent knows of its grant: from the grant mailbox on chain when
