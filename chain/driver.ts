@@ -17,12 +17,13 @@ import { type Out, runOwner } from './cli/owner.ts';
 import { completeDeploy } from './scripts/completeDeploy.ts';
 import { DEPLOY_TTL_MS, bootDeviceOf, deployAccount } from './scripts/deploy.ts';
 import { connectOver } from './src/connect.ts';
+import { depositShielded } from './src/deposit.ts';
 import { OWNER_PATHS, stateFile } from './src/profile.ts';
 import { type FeeWallet, accountProviders } from './src/providers.ts';
 import { OWNER_RECORD, openSessionOver, readOwner } from './src/session.ts';
 
 // Bumped when what this module offers or expects changes in a way a caller must know.
-export const DRIVER_VERSION = 1;
+export const DRIVER_VERSION = 2;
 
 // A margin over the deploy transaction's validity before a deploy that has
 // not landed is taken as one that never will.
@@ -124,3 +125,21 @@ export const deployOver = async (wallet: FeeWallet, deviceSk?: string): Promise<
 // returns its exit code. The result goes to `out`; progress is logged.
 export const runOwnerOver = async (wallet: FeeWallet, argv: readonly string[], out: Out): Promise<number> =>
   runOwner(argv, async () => openSessionOver(await connectOver(readOwner().contractAddress, wallet, OWNER_PATHS, async () => {})), out);
+
+export type DepositOutcome = {
+  readonly address: string;
+  /** The deposited value, in the smallest unit, as decimal text. */
+  readonly value: string;
+  readonly txHash: string;
+  readonly blockHeight: number;
+};
+
+// Deposits `value` of shielded Night into the account on record, taken from
+// `wallet`'s shielded coins along with the fee. Anyone may deposit, so this
+// signs nothing with the owner's key.
+export const depositOver = async (wallet: FeeWallet, value: bigint): Promise<DepositOutcome> => {
+  const { contractAddress } = readOwner();
+  const connection = await connectOver(contractAddress, wallet, OWNER_PATHS, async () => {});
+  const { result } = await depositShielded(connection, value);
+  return { address: contractAddress, value: value.toString(), txHash: result.public.txHash, blockHeight: Number(result.public.blockHeight) };
+};
