@@ -8,6 +8,7 @@ import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-pri
 import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId, AccountPrivateState } from './account.ts';
+import type { ArtefactCache } from './artefacts.ts';
 import { LOCALNET } from './localnet.ts';
 
 export const PRIVATE_STATE_ID = 'account';
@@ -15,10 +16,12 @@ export const PRIVATE_STATE_ID = 'account';
 export type AccountProviders = MidnightProviders<AccountCircuitId, string, AccountPrivateState>;
 
 // Where one party's providers keep and find things: its private-state store,
-// and the directory of the account's proving artefacts, laid out as compactc's
-// output (keys/, zkir/, compiler/contract-manifest.json), which midnight-js
-// checks every file against as it reads it.
-export type ProviderPaths = { readonly store: string; readonly artefacts: string };
+// and the account's proving artefacts. Those are a directory holding them all,
+// laid out as compactc's output (keys/, zkir/, compiler/contract-manifest.json),
+// as the repository's own build is; or a cache that fetches each file as it is
+// first needed (artefacts.ts). Either way midnight-js checks every file
+// against the manifest as it reads it.
+export type ProviderPaths = { readonly store: string; readonly artefacts: string | ArtefactCache };
 
 // Whoever balances a transaction, pays its fees and submits it. The testkit's
 // wallet over a genesis seed is one; any wallet that offers midnight-js's two
@@ -37,7 +40,7 @@ const STORE_PASSWORD = 'Answer to the Ultimate Question of Life, the Universe, a
 const storeAccountOf = (wallet: FeeWallet): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
 
 export const accountProviders = (wallet: FeeWallet, { store, artefacts }: ProviderPaths): AccountProviders => {
-  const zkConfigProvider = new NodeZkConfigProvider<AccountCircuitId>(artefacts);
+  const zkConfigProvider = typeof artefacts === 'string' ? new NodeZkConfigProvider<AccountCircuitId>(artefacts) : artefacts.provider<AccountCircuitId>();
   return {
     privateStateProvider: levelPrivateStateProvider({
       privateStateStoreName: store,

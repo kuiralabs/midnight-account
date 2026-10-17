@@ -10,8 +10,8 @@
   //
   // The compiled contract the modules parse ledger state with is copied
   // beside them by scripts/copyContract.ts; its proving keys and ZKIR are
-  // not: a client fetches those and passes their directory as
-  // ProviderPaths.artefacts (midnight-mandate's artifact cache).
+  // not: src/artefacts.ts fetches each as it is first needed, into a cache the
+  // client names, and checks it against the manifest copied here.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
@@ -24,6 +24,7 @@
   "files": [
     "driver.ts",
     "src/account.ts",
+    "src/artefacts.ts",
     "src/coins.ts",
     "src/compose.ts",
     "src/connect.ts",

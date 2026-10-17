@@ -8,9 +8,12 @@
 //   MIDNIGHT_ACCOUNT_NODE_URL          the node, http(s)
 //   MIDNIGHT_ACCOUNT_INDEXER_URL       the indexer's GraphQL endpoint, http(s)
 //   MIDNIGHT_ACCOUNT_PROOF_SERVER_URL  the proof server, http(s)
-//   MIDNIGHT_ACCOUNT_ARTEFACTS_DIR     the proving artefacts, as compactc lays them out; this
-//                                      package's build carries none, so it is required when
-//                                      running from the published package (src/profile.ts)
+//   MIDNIGHT_ACCOUNT_ARTEFACTS_DIR     a directory to cache the proving artefacts in, each
+//                                      fetched as it is first needed and checked against this
+//                                      package's manifest; required when running from the
+//                                      published package, which carries none (src/artefacts.ts)
+//   MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE  optional: where they are fetched from, this build's
+//                                      release by default
 // and runs with the working directory where the private-state stores should
 // live (they are LevelDB directories under it).
 
@@ -26,7 +29,7 @@ import { type FeeWallet, accountProviders } from './src/providers.ts';
 import { OWNER_RECORD, openSessionOver, readOwner } from './src/session.ts';
 
 // Bumped when what this module offers or expects changes in a way a caller must know.
-export const DRIVER_VERSION = 3;
+export const DRIVER_VERSION = 4;
 
 // A margin over the deploy transaction's validity before a deploy that has
 // not landed is taken as one that never will.
