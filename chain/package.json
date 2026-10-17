@@ -5,6 +5,10 @@
   "type": "module",
   "description": "The account contract on a local ledger-9 network, over midnight-js 5: a wallet-free reader, connections, composed contract payments, devices and grantees, the grant mailbox and verifier-key maintenance.",
   "exports": {
+    "./driver": {
+      "types": "./dist/driver.d.ts",
+      "default": "./dist/driver.js"
+    },
     "./*": {
       "types": "./dist/src/*.d.ts",
       "default": "./dist/src/*.js"

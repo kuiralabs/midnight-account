@@ -1,8 +1,9 @@
 {
-  // The chain package as published: the modules a client builds on, as
-  // JavaScript and declarations. The owner session, the roster, the bench's
-  // agent and the profiles keep their records in chain/.state/ and act with
-  // the genesis wallets, so they stay repo tools and are not built.
+  // The chain package as published: the modules a client builds on, and the
+  // driver (driver.ts), through which another wallet's tools run the owner's
+  // side with a wallet of their own, as JavaScript and declarations. The
+  // modules the driver imports (the owner session, the roster, the profiles,
+  // the deploy) are built with it.
   //
   // A build overwrites dist/ in place, never empties it first, so a process
   // running from it meanwhile keeps working; packing starts from a clean one.
@@ -21,6 +22,7 @@
   },
   "include": [],
   "files": [
+    "driver.ts",
     "src/account.ts",
     "src/coins.ts",
     "src/compose.ts",

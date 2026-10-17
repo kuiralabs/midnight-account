@@ -96,7 +96,7 @@ describe('deployOver', () => {
   before(clearRecords);
 
   it('has a version a caller can check', () => {
-    assert.equal(DRIVER_VERSION, 2);
+    assert.equal(DRIVER_VERSION, 3);
   });
 
   it('moves the record aside at once when the deploy failed before anything was submitted, keeping the key', async () => {
