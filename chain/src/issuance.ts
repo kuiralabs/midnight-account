@@ -298,20 +298,31 @@ const openRoster = (session: Session) => {
     await resealMarked();
   };
 
-  // The roster entry a revocation targets: by grant id, or by slot when the
-  // slot names exactly one issued grant.
-  const target = (grantIdOrSlot: string): RosterEntry => {
-    const revocable = file.entries.filter((entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking');
-    const byId = revocable.find((entry) => entry.grantId === grantIdOrSlot);
-    if (byId !== undefined) return byId;
-    const atSlot = revocable.filter((entry) => String(entry.slot) === grantIdOrSlot);
-    if (atSlot.length === 1 && atSlot[0] !== undefined) return atSlot[0];
-    if (atSlot.length > 1) throw new Error(`slot ${grantIdOrSlot} holds ${atSlot.length} grants: name one by id (${atSlot.map((entry) => entry.grantId).join(', ')})`);
-    throw new Error(`the roster holds no revocable grant ${grantIdOrSlot}`);
-  };
-
-  return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted, target };
+  return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
 };
+
+// What a revocation names: one revocable grant, by grant id or by a slot that
+// holds exactly one; or, when the id or slot names only grants the roster
+// already holds as revoked, those. A revocation an interrupted run left owing
+// its rotation is finished before the target is looked for, so naming that
+// grant again finds it revoked, and says so.
+export type RevocationTarget = { readonly entry: RosterEntry } | { readonly alreadyRevoked: readonly string[] };
+
+export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot: string): RevocationTarget => {
+  const named = entries.filter((entry) => entry.grantId === grantIdOrSlot || String(entry.slot) === grantIdOrSlot);
+  const revocable = named.filter((entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking');
+  const byId = revocable.find((entry) => entry.grantId === grantIdOrSlot);
+  if (byId !== undefined) return { entry: byId };
+  if (revocable.length === 1 && revocable[0] !== undefined) return { entry: revocable[0] };
+  if (revocable.length > 1) throw new Error(`slot ${grantIdOrSlot} holds ${revocable.length} grants: name one by id (${revocable.map((entry) => entry.grantId).join(', ')})`);
+  const revoked = named.filter((entry) => entry.status === 'revoked').map((entry) => entry.grantId);
+  if (revoked.length > 0) return { alreadyRevoked: revoked };
+  throw new Error(`the roster holds no revocable grant ${grantIdOrSlot}`);
+};
+
+// What a revocation did: the grants it revoked, and those it was named for
+// that were revoked already.
+export type Revocation = { readonly revoked: readonly Bytes32[]; readonly alreadyRevoked: readonly string[] };
 
 // The roster as the owner last wrote it, for listing.
 export const listRoster = (): readonly RosterEntry[] => readRosterFile().entries;
@@ -367,24 +378,24 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
 // `beforeRotation` runs once the revocations have landed and before the
 // rotation, the window in which only a revocation separates a delegate from
 // the account.
-export const revokeReadGrants = async (session: Session, grantIdsOrSlots: readonly string[], beforeRotation?: () => Promise<void>): Promise<readonly Bytes32[]> => {
+export const revokeReadGrants = async (session: Session, grantIdsOrSlots: readonly string[], beforeRotation?: () => Promise<void>): Promise<Revocation> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
-  const entries = grantIdsOrSlots.map((target) => roster.target(target));
+  const targets = grantIdsOrSlots.map((target) => revocationTarget(roster.entries(), target));
+  const entries = [...new Map(targets.flatMap((target) => ('entry' in target ? [[target.entry.grantId, target.entry] as const] : []))).values()];
+  const alreadyRevoked = [...new Set(targets.flatMap((target) => ('alreadyRevoked' in target ? target.alreadyRevoked : [])))];
+  if (entries.length === 0) return { revoked: [], alreadyRevoked };
   for (const entry of entries) roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
   roster.oweRotation(entries.length === 1 ? 'rotate after revocation' : `rotate after ${entries.length} revocations`);
   const grantIds = entries.map((entry) => fromHex(entry.grantId, 32));
   for (const grantId of grantIds) await timed(`revoke_grant (${session.device.arm})`, () => session.calls.revokeGrant(grantId));
   await beforeRotation?.();
   await roster.settleOwedRotation();
-  return grantIds;
+  return { revoked: grantIds, alreadyRevoked };
 };
 
-export const revokeReadGrant = async (session: Session, grantIdOrSlot: string, beforeRotation?: () => Promise<void>): Promise<Bytes32> => {
-  const [grantId] = await revokeReadGrants(session, [grantIdOrSlot], beforeRotation);
-  if (grantId === undefined) throw new Error('nothing was revoked');
-  return grantId;
-};
+export const revokeReadGrant = (session: Session, grantIdOrSlot: string, beforeRotation?: () => Promise<void>): Promise<Revocation> =>
+  revokeReadGrants(session, [grantIdOrSlot], beforeRotation);
 
 // Whether a grant may spend at all: a read-only grant (no spend operation, or
 // a cap of 0) is spent to its cap from the start, and is still worth keeping.

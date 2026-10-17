@@ -12,9 +12,13 @@ const target = process.argv[2];
 if (target === undefined) throw new Error('usage: node scripts/revokeGrant.ts <grant id | slot>');
 const session = await openSession();
 try {
-  const grantId = await revokeReadGrant(session, target);
-  const record = (await session.readLedger()).grants.lookup(grantId);
-  console.log(`grant ${hexOf(grantId)}: active ${record.active}, nonce ${record.nonce}`);
+  const { revoked, alreadyRevoked } = await revokeReadGrant(session, target);
+  const state = await session.readLedger();
+  for (const grantId of revoked) {
+    const record = state.grants.lookup(grantId);
+    console.log(`grant ${hexOf(grantId)}: active ${record.active}, nonce ${record.nonce}`);
+  }
+  for (const grantId of alreadyRevoked) console.log(`grant ${grantId}: already revoked`);
 } finally {
   await session.close();
 }

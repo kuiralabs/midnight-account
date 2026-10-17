@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ISSUE_WINDOW_SECONDS, issueCouldStillLand } from '../src/issuance.ts';
+import { ISSUE_WINDOW_SECONDS, type RosterEntry, issueCouldStillLand, revocationTarget } from '../src/issuance.ts';
 
 const STARTED = 1_790_000_000;
 
@@ -23,5 +23,45 @@ describe('an interrupted issue', () => {
 
   it('covers more than the call is valid for', () => {
     assert.ok(ISSUE_WINDOW_SECONDS > 60 * 60);
+  });
+});
+
+// What a revocation names, from the roster: as the rig's account held it
+// after a revoke whose rotation was finished by the next run, slot 1 holding
+// two revoked grants beside the others.
+describe('what a revocation names', () => {
+  const id = (byte: string): string => byte.repeat(32);
+  const roster: readonly RosterEntry[] = [
+    { grantId: id('aa'), status: 'revoked', slot: 1 },
+    { grantId: id('c0'), status: 'revoked', slot: 1 },
+    { grantId: id('b1'), status: 'issued', slot: 2 },
+    { grantId: id('b2'), status: 'issued', slot: 3 },
+    { grantId: id('b3'), status: 'issued', slot: 3 },
+    { grantId: id('d4'), status: 'revoking', slot: 4 },
+  ];
+
+  it('is a revocable grant by its id, or by a slot that holds exactly one', () => {
+    assert.deepEqual(revocationTarget(roster, id('b2')), { entry: roster[3] });
+    assert.deepEqual(revocationTarget(roster, '2'), { entry: roster[2] });
+    assert.deepEqual(revocationTarget(roster, '4'), { entry: roster[5] });
+  });
+
+  it('is refused for a slot holding more than one revocable grant, naming them', () => {
+    assert.throws(() => revocationTarget(roster, '3'), new RegExp(`slot 3 holds 2 grants: name one by id \\(${id('b2')}, ${id('b3')}\\)`));
+  });
+
+  it('is the grants already revoked, when the id or slot names only those', () => {
+    assert.deepEqual(revocationTarget(roster, id('c0')), { alreadyRevoked: [id('c0')] });
+    assert.deepEqual(revocationTarget(roster, '1'), { alreadyRevoked: [id('aa'), id('c0')] });
+  });
+
+  it('prefers the revocable grant at a slot that also holds revoked ones', () => {
+    const reissued: readonly RosterEntry[] = [...roster, { grantId: id('e5'), status: 'issued', slot: 1 }];
+    assert.deepEqual(revocationTarget(reissued, '1'), { entry: reissued[6] });
+  });
+
+  it('is refused when the roster holds nothing by that id or slot', () => {
+    assert.throws(() => revocationTarget(roster, '9'), /the roster holds no revocable grant 9/);
+    assert.throws(() => revocationTarget([{ grantId: id('f6'), status: 'abandoned', slot: 9 }], '9'), /the roster holds no revocable grant 9/);
   });
 });

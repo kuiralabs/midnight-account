@@ -184,8 +184,15 @@ const issue = async (session: Session, flags: Flags, out: Out): Promise<void> =>
 const revoke = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const target = flags.positional[1];
   if (target === undefined) throw new UsageError('revoke needs a grant id or a slot');
-  const grantId = await revokeReadGrant(session, target);
-  report(out, flags, { revoked: hexOf(grantId) }, [`revoked ${hexOf(grantId)}`]);
+  const { revoked, alreadyRevoked } = await revokeReadGrant(session, target);
+  const [grantId] = revoked;
+  if (grantId !== undefined) {
+    report(out, flags, { revoked: hexOf(grantId) }, [`revoked ${hexOf(grantId)}`]);
+    return;
+  }
+  // Already revoked, by an earlier run (one interrupted after its revocation
+  // landed is finished above, rotation included): nothing is left to do.
+  report(out, flags, { alreadyRevoked }, alreadyRevoked.map((id) => `already revoked: ${id}`));
 };
 
 const revokeAll = async (session: Session, flags: Flags, out: Out): Promise<void> => {
@@ -218,7 +225,7 @@ const revokeExhausted = async (session: Session, flags: Flags, out: Out): Promis
     ]);
     return;
   }
-  const revoked = await revokeReadGrants(session, ids);
+  const { revoked } = await revokeReadGrants(session, ids);
   report(out, flags, { confirmed: true, exhausted: ids, revoked: revoked.map((id) => hexOf(id)) }, [`revoked ${revoked.length} grant(s) spent to their cap, with one rotation:`, ...lines]);
 };
 
