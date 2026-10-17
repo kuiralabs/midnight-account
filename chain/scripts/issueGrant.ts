@@ -11,7 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { hexOf } from '@kuiralabs/midnight-account';
 import { readGrantRequest } from '../src/agent.ts';
 import { DEFAULT_LIMITS, issueReadGrant, termsFor } from '../src/issuance.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const expiresInSeconds = Number(process.argv[2] ?? DEFAULT_LIMITS.expiresInSeconds);
 const request = readGrantRequest();

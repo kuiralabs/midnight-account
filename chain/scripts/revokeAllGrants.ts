@@ -5,7 +5,7 @@
 //   node scripts/revokeAllGrants.ts
 
 import { revokeEveryGrant } from '../src/issuance.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const session = await openSession();
 try {

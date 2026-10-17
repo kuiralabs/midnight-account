@@ -3,7 +3,7 @@
 // signature, each a proven transaction on the localnet.
 
 import { timed } from '../src/connect.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 // Night, the native unshielded token, is the all-zero color.
 const NIGHT = new Uint8Array(32);

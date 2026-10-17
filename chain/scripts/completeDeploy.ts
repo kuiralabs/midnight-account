@@ -7,7 +7,6 @@
 
 import { readFileSync } from 'node:fs';
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
-import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk/testkit-js';
 import { ACCOUNT_CIRCUITS, compiledAccount } from '../src/account.ts';
 import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
 import { insertMissingVerifierKeys } from '../src/maintenance.ts';
@@ -28,7 +27,9 @@ export const completeDeploy = async (providers: AccountProviders, address: strin
   console.log(`all ${ACCOUNT_CIRCUITS.length} verifier keys on chain match the build; the maintenance authority is retired (counter ${authority.counter})`);
 };
 
+// Run as a script, the genesis wallet pays; testkit-js is loaded only then.
 if (import.meta.main) {
+  const { MidnightWalletProvider, createDefaultTestLogger } = await import('@midnight-ntwrk/testkit-js');
   const owner: { readonly contractAddress: string } = JSON.parse(readFileSync(stateFile('owner.json'), 'utf8'));
   const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, GENESIS_SEED);
   await wallet.start(true);

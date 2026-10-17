@@ -10,7 +10,7 @@ import type { HeldCoin } from '@kuiralabs/midnight-account';
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { changeCoinOf } from '../src/coins.ts';
 import { timed } from '../src/connect.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const NIGHT = new Uint8Array(32);
 const WITHDRAWAL = 500_000n;

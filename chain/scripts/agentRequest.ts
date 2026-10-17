@@ -9,8 +9,8 @@
 
 import { ARMS, fromHex, grantRequestLink, hexOf } from '@kuiralabs/midnight-account';
 import { requestGrant, writeGrantRequest } from '../src/agent.ts';
-import { shieldedAddressOf } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
+import { shieldedAddressOf } from '../src/seedWallets.ts';
 
 // The bench agent's origin: a domain Kuira Labs controls, with a label of its
 // own so its grants never share an origin with midnight-mandate's.

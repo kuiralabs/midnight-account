@@ -12,7 +12,7 @@ import { payeeProviders, submitComposed, withClaim } from '../src/compose.ts';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { timed } from '../src/connect.ts';
 import { PAYEE_PATHS } from '../src/profile.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const NIGHT = new Uint8Array(32);
 const AMOUNT = 250_000n;

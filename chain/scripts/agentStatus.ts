@@ -5,7 +5,7 @@
 //   node scripts/agentStatus.ts [slot] [--mailbox-only]
 
 import { hexOf } from '@kuiralabs/midnight-account';
-import { openAgent } from '../src/agent.ts';
+import { openAgent } from '../src/seedWallets.ts';
 
 const MAILBOX_ONLY = '--mailbox-only';
 const [slotArgument = '0', ...others] = process.argv.slice(2).filter((argument) => argument !== MAILBOX_ONLY);

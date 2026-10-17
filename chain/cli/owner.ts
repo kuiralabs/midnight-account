@@ -19,7 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '@kuiralabs/midnight-account';
 import { DEFAULT_LIMITS, type GrantLimits, exhaustedGrants, issueReadGrant, listRoster, revokeEveryGrant, revokeReadGrant, revokeReadGrants, termsFor } from '../src/issuance.ts';
-import { type Session, openSession } from '../src/session.ts';
+import type { Session } from '../src/session.ts';
 
 const EXIT_OK = 0;
 const EXIT_FAILED = 1;
@@ -235,7 +235,7 @@ const COMMANDS: Readonly<Record<string, Command>> = {
 
 // Runs one command and returns its exit code. The session is opened only
 // once the command line is known to be well formed, and always closed.
-export const runOwner = async (argv: readonly string[], open: () => Promise<Session> = openSession, out: Out = console.log): Promise<number> => {
+export const runOwner = async (argv: readonly string[], open: () => Promise<Session>, out: Out = console.log): Promise<number> => {
   let flags: Flags;
   try {
     flags = parse(argv);
@@ -272,4 +272,6 @@ export const runOwner = async (argv: readonly string[], open: () => Promise<Sess
   }
 };
 
-if (import.meta.main) process.exitCode = await runOwner(process.argv.slice(2));
+// Run as a command, the genesis wallet pays: its module is loaded only then, so
+// the driver, which brings its own wallet, never loads testkit-js.
+if (import.meta.main) process.exitCode = await runOwner(process.argv.slice(2), (await import('../src/seedWallets.ts')).openSession);

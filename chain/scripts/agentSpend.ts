@@ -9,10 +9,11 @@
 //   node scripts/agentSpend.ts [slot] [--mailbox-only]
 
 import { hexOf } from '@kuiralabs/midnight-account';
-import { type AgentSession, openAgent } from '../src/agent.ts';
+import { type AgentSession } from '../src/agent.ts';
 import { type DiscoveredCoin, contractCoinCommitment, sentCoinOf, transactionOutputs, userCoinCommitment } from '../src/coins.ts';
-import { type ShieldedAddress, shieldedAddressOf, timed } from '../src/connect.ts';
+import { type ShieldedAddress, timed } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
+import { openAgent, shieldedAddressOf } from '../src/seedWallets.ts';
 
 const MAILBOX_ONLY = '--mailbox-only';
 const [slotArgument = '0', ...others] = process.argv.slice(2).filter((argument) => argument !== MAILBOX_ONLY);

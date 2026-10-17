@@ -6,7 +6,7 @@
 
 import { hexOf } from '@kuiralabs/midnight-account';
 import { revokeReadGrant } from '../src/issuance.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const target = process.argv[2];
 if (target === undefined) throw new Error('usage: node scripts/revokeGrant.ts <grant id | slot>');

@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "The account contract on a local ledger-9 network, over midnight-js 5: a wallet-free reader, connections, composed contract payments, devices and grantees, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",
@@ -37,11 +37,11 @@
     "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.1",
     "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.1",
     "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.1",
-    "@midnight-ntwrk/testkit-js": "5.0.0-rc.1",
     "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
     "@midnightntwrk/wallet-sdk": "2.0.0-rc.0"
   },
   "devDependencies": {
+    "@midnight-ntwrk/testkit-js": "5.0.0-rc.1",
     "@types/node": "24.13.2",
     "typescript": "6.0.3"
   },

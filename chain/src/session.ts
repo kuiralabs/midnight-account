@@ -7,10 +7,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { type Arm, type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
-import { type Connection, connect } from './connect.ts';
+import type { Connection } from './connect.ts';
 import { JubjubDevice, K256Device, type OwnerDevice, recoverUseCounter } from './device.ts';
-import { GENESIS_SEED } from './localnet.ts';
-import { OWNER_PATHS, stateFile } from './profile.ts';
+import { stateFile } from './profile.ts';
 import { ownerCalls } from './ownerCalls.ts';
 import { PRIVATE_STATE_ID } from './providers.ts';
 
@@ -170,7 +169,3 @@ export const openSessionOver = async <C extends Connection>(connection: C) => {
     rotateEncKey,
   };
 };
-
-// The owner's session paid by the genesis wallet, which the scripts that move
-// that wallet's own funds reach as `wallet`.
-export const openSession = async () => openSessionOver(await connect(readOwner().contractAddress, GENESIS_SEED, OWNER_PATHS));

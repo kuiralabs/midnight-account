@@ -4,7 +4,7 @@
 import { hexOf } from '@kuiralabs/midnight-account';
 import { timed } from '../src/connect.ts';
 import { depositShielded } from '../src/deposit.ts';
-import { openSession } from '../src/session.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const VALUE = 2_000_000n;
 

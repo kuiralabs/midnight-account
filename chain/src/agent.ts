@@ -43,10 +43,9 @@ import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import { type MailboxGrant, grantFromMessages, readMailbox } from './mailbox.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
-import { type Connection, type ShieldedAddress, connect } from './connect.ts';
+import type { Connection, ShieldedAddress } from './connect.ts';
 import { type Grantee, freshGrantee, granteeFromVault } from './grantee.ts';
-import { AGENT_FEE_SEED } from './localnet.ts';
-import { AGENT_PATHS, PAYEE_PATHS, ensureStateDir, stateFile } from './profile.ts';
+import { PAYEE_PATHS, ensureStateDir, stateFile } from './profile.ts';
 import { type FeeWallet, PRIVATE_STATE_ID } from './providers.ts';
 
 export const AGENT_VAULT = stateFile('agent.json');
@@ -143,10 +142,6 @@ export type AgentOptions = { readonly mailboxOnly?: boolean };
 
 // The account the agent's vault names, which its connection must be to.
 export const agentAccount = (): string => readVault().account;
-
-// The agent's session over its own fee wallet.
-export const openAgent = async (slot: number, options: AgentOptions = {}) =>
-  openAgentOver(await connect(agentAccount(), AGENT_FEE_SEED, AGENT_PATHS), slot, options);
 
 // The agent's session over a connection the caller made to the vault's
 // account, with the wallet that pays its fees: the grantee key, the read

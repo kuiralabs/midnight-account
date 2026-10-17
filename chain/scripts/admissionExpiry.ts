@@ -10,9 +10,9 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { hexOf } from '@kuiralabs/midnight-account';
-import { openAgent } from '../src/agent.ts';
-import { shieldedAddressOf, timed } from '../src/connect.ts';
+import { timed } from '../src/connect.ts';
 import { MERCHANT_SEED } from '../src/localnet.ts';
+import { openAgent, shieldedAddressOf } from '../src/seedWallets.ts';
 
 // Past `expires_at` by more than a block, so the including block's time is
 // certainly later.

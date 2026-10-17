@@ -6,9 +6,9 @@
 //   node scripts/agentPayContract.ts <slot> <payee contract address>
 
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
-import { openAgent } from '../src/agent.ts';
 import { contractCoinCommitment, transactionOutputs } from '../src/coins.ts';
 import { timed } from '../src/connect.ts';
+import { openAgent } from '../src/seedWallets.ts';
 
 const AMOUNT = 250_000n;
 

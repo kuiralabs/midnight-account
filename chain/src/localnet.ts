@@ -6,7 +6,7 @@
 // MIDNIGHT_ACCOUNT_PROOF_SERVER_URL, all http(s).
 
 import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import type { EnvironmentConfiguration } from '@midnight-ntwrk/testkit-js';
+import type { NetworkId } from '@midnightntwrk/wallet-sdk';
 
 const HOST = process.env.MIDNIGHT_BENCH_HOST ?? 'localhost';
 const NODE_PORT = process.env.MIDNIGHT_BENCH_NODE_PORT ?? '9944';
@@ -48,7 +48,21 @@ const NODE = urlFromEnvironment('MIDNIGHT_ACCOUNT_NODE_URL') ?? `http://${HOST}:
 const INDEXER = urlFromEnvironment('MIDNIGHT_ACCOUNT_INDEXER_URL') ?? `http://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}`;
 const PROOF_SERVER = urlFromEnvironment('MIDNIGHT_ACCOUNT_PROOF_SERVER_URL') ?? `http://${HOST}:${PROOF_SERVER_PORT}`;
 
-export const LOCALNET: EnvironmentConfiguration = {
+// A network's endpoints, in the shape testkit-js's wallet takes them (its
+// EnvironmentConfiguration), so the repository's seed wallets are built from
+// it as it is, without a client's code depending on testkit-js.
+export type Network = {
+  readonly networkId: string;
+  readonly walletNetworkId: NetworkId.NetworkId;
+  readonly node: string;
+  readonly nodeWS: string;
+  readonly indexer: string;
+  readonly indexerWS: string;
+  readonly proofServer: string;
+  readonly faucet: string | undefined;
+};
+
+export const LOCALNET: Network = {
   networkId: NETWORK_ID,
   walletNetworkId: NETWORK_ID,
   node: NODE,

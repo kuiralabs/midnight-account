@@ -29,7 +29,6 @@ import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
 import { ContractDeploy, ContractState, Intent, Transaction } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
-import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk/testkit-js';
 import { type Arm, ARMS, type Point, accountEncryptionKeyPair, bootCommitmentPreimage, fromHex, hexOf, k1PublicKey, k1SecretKey, sha256, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from '../src/account.ts';
 import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
@@ -135,7 +134,10 @@ export const deployAccount = async (providers: AccountProviders, arm: Arm, devic
   return address;
 };
 
+// Run as a script, the genesis wallet pays. testkit-js is loaded only then, so
+// the driver, which imports deployAccount with its own wallet, never loads it.
 if (import.meta.main) {
+  const { MidnightWalletProvider, createDefaultTestLogger } = await import('@midnight-ntwrk/testkit-js');
   const armArgument = process.argv[2] ?? 'v1';
   const arm = ARMS.find((candidate) => candidate === armArgument);
   if (arm === undefined) throw new Error(`usage: node scripts/deploy.ts [${ARMS.join(' | ')}]`);

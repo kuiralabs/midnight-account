@@ -10,8 +10,8 @@ import { LedgerParameters } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { unwrapV9 } from '@midnight-ntwrk/midnight-js-types';
 import { compiledAccount } from '../src/account.ts';
 import { queryIndexer } from '../src/indexer.ts';
-import { openSession } from '../src/session.ts';
 import { PRIVATE_STATE_ID } from '../src/providers.ts';
+import { openSession } from '../src/seedWallets.ts';
 
 const NIGHT = new Uint8Array(32);
 

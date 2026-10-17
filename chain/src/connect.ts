@@ -3,12 +3,10 @@
 // account's public state.
 
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
-import { type EncPublicKey, ZswapSecretKeys } from '@midnight-ntwrk/midnight-js-protocol/ledger';
-import { MidnightWalletProvider, createDefaultTestLogger, getShieldedSeed } from '@midnight-ntwrk/testkit-js';
+import type { EncPublicKey } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { type Bytes32, fromHex } from '@kuiralabs/midnight-account';
 import { type Ledger, ledger } from '../managed/Account/contract/index.js';
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
-import { LOCALNET } from './localnet.ts';
 import { type FeeWallet, PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
 
 export type Connection = Awaited<ReturnType<typeof connectOver>>;
@@ -35,14 +33,6 @@ export const connectOver = async (address: string, wallet: FeeWallet, paths: Pro
   return { address, providers, account, self, readLedger, close };
 };
 
-// A connection over the testkit wallet of a seed, which it starts and stops.
-// The scripts that move the wallet's own funds reach it as `wallet`.
-export const connect = async (address: string, walletSeed: string, paths: ProviderPaths) => {
-  const wallet = await MidnightWalletProvider.build(createDefaultTestLogger(), LOCALNET, walletSeed);
-  await wallet.start(true);
-  return { ...(await connectOver(address, wallet, paths, (): Promise<void> => wallet.stop())), wallet };
-};
-
 // Times one on-chain step and reports it.
 export const timed = async <T>(label: string, run: () => Promise<T>): Promise<T> => {
   const startedAt = Date.now();
@@ -55,10 +45,3 @@ export const timed = async <T>(label: string, run: () => Promise<T>): Promise<T>
 // encryption public key its output is encrypted to so the recipient's wallet
 // finds it. A payment to anyone but the payer's own wallet needs both.
 export type ShieldedAddress = { readonly coinPublicKey: Bytes32; readonly encryptionPublicKey: EncPublicKey };
-
-// A wallet seed's shielded address, derived as the wallet derives it (the
-// Zswap role of account 0, key 0), without syncing that wallet.
-export const shieldedAddressOf = (walletSeed: string): ShieldedAddress => {
-  const keys = ZswapSecretKeys.fromSeed(getShieldedSeed(walletSeed));
-  return { coinPublicKey: fromHex(keys.coinPublicKey, 32), encryptionPublicKey: keys.encryptionPublicKey };
-};
