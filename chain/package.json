@@ -1,9 +1,9 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
   "description": "The account contract on a local ledger-9 network, over midnight-js 5: a wallet-free reader, connections, composed contract payments, devices and grantees, the grant mailbox and verifier-key maintenance.",
+  "license": "Apache-2.0",
   "exports": {
     "./driver": {
       "types": "./dist/driver.d.ts",
@@ -18,16 +18,16 @@
     "dist"
   ],
   "scripts": {
-    "compile": "compact compile +0.35.0 --feature-zkir-v3 ../contract/Account.compact managed/Account",
+    "compile": "compact compile +0.35.0 --feature-zkir-v3 ../account/contract/Account.compact managed/Account",
     "test": "node --test 'test/**/*.test.ts'",
-    "pretypecheck": "npm --prefix .. run build",
+    "pretypecheck": "npm --prefix ../account run build",
     "typecheck": "tsc -p .",
     "build": "tsc -p tsconfig.build.json && node scripts/copyContract.ts",
     "clean": "rm -rf dist",
     "prepack": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@kuiralabs/midnight-account": "file:..",
+    "@kuiralabs/midnight-account": "0.1.0",
     "@midnight-ntwrk/compact-runtime": "0.20.0",
     "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.1",
     "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.1",

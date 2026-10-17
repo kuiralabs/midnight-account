@@ -1,10 +1,10 @@
 # chain
 
 The account contract on a local ledger-9 network. This package builds the same
-`../contract/Account.compact` as the root package, with Compact 0.35.0 in place
+`../account/contract/Account.compact` as the library, with Compact 0.35.0 in place
 of 0.34.0. The reason is the SDK: midnight-js 5.0.0-rc.1 and the wallet SDK
 2.0.0-rc.0 run on compact-runtime 0.20.0, which only a 0.35.0 build targets.
-The root package keeps 0.34.0, because OpenZeppelin's simulator is still on
+The library keeps 0.34.0, because OpenZeppelin's simulator is still on
 runtime 0.19.0.
 
 ## The stack

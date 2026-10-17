@@ -1,38 +1,14 @@
 {
-  "name": "@kuiralabs/midnight-account",
-  "version": "0.1.0",
+  "name": "midnight-bench",
   "private": true,
-  "type": "module",
-  "description": "A client library for Midnight's account contract (MIP-0012 custody, MIP-0013 device authorisation, Passport's signature-schemes and scoped-grants drafts): the byte recipes, signers, InboxEntry, GrantViewSeal, the grant mailbox, and grant requests, written from the specification text.",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
-  "files": [
-    "dist"
+  "description": "The account contract's library (account/) and its ledger-9 package (chain/), as npm workspaces.",
+  "workspaces": [
+    "account",
+    "chain"
   ],
   "scripts": {
-    "compile": "compact compile +0.34.0 --feature-zkir-v3 contract/Account.compact contract/managed/Account",
-    "pretest": "SKIP_ZK=true compact compile +0.34.0 --feature-zkir-v3 contract/Account.compact contract/managed/Account",
-    "test": "node --test 'test/**/*.test.ts'",
-    "typecheck": "tsc -p .",
-    "build": "tsc -p tsconfig.build.json",
-    "clean": "rm -rf dist",
-    "prepare": "npm run clean && npm run build"
-  },
-  "dependencies": {
-    "@noble/curves": "2.4.0"
-  },
-  "devDependencies": {
-    "@midnight-ntwrk/compact-runtime": "0.19.0",
-    "@openzeppelin/compact-simulator": "0.4.1",
-    "@types/node": "24.13.2",
-    "typescript": "6.0.3"
-  },
-  "engines": {
-    "node": ">=22.18",
-    "compactc": "0.34.0"
+    "build": "npm run build --workspaces",
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
   }
 }

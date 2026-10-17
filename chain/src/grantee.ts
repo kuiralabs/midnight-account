@@ -2,7 +2,7 @@
 // (compact-runtime 0.20.0): a JubJub key on the v1 arm, or a secp256k1 key on
 // the k1 arm under envelope 0 (grants draft section 3). Envelope-1 grantees
 // are read-only (section 3.2), so an agent that spends signs under envelope 0.
-// The signatures and challenges are the runtime-free recipes of ../../src;
+// The signatures and challenges are the runtime-free recipes of ../../account/src;
 // only the point types are this runtime's.
 
 import {

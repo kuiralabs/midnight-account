@@ -17,7 +17,7 @@ those documents, never from Passport's code:
 
 ## Where it stands
 
-**The account contract** (`contract/Account.compact`, toolchain 0.34.0 with ZKIR v3, and 0.35.0 for the chain build) has all 30 circuits:
+**The account contract** (`account/contract/Account.compact`, toolchain 0.34.0 with ZKIR v3, and 0.35.0 for the chain build) has all 30 circuits:
 - the 18 account circuits on both device arms, JubJub and k1:
   - activation of a dormant account by its committed key
   - the two permissionless deposits
@@ -26,7 +26,7 @@ those documents, never from Passport's code:
 - the six grant twins: the three withdrawals on both grantee arms
 - the grants draft's derivations and challenges, as exported pure circuits
 
-**The TypeScript** (`src/`) has three layers:
+**The TypeScript** (`account/src/`) has three layers:
 - `crypto/`: bytes, curves, JubJub, wire forms, and the v1 (Schnorr) and k1 (ECDSA) signatures
 - `account/`: the MIP-0013 device recipes
 - `grants/`: the grants draft's recipes, the k1 envelope, key validation and `client_id` normalisation, the GrantViewSeal, the grant mailbox, and grant requests as links
@@ -58,40 +58,24 @@ Dependencies, each pinned exactly:
   for, and `@openzeppelin/compact-simulator` 0.4.1, to run the contract in
   tests: both development dependencies
 
+The repository is two npm workspaces, `account/` and `chain/`, installed together from the root with one lockfile:
+
 ```
-npm install         # also builds the library into dist/
-npm test            # compiles the contract without keys, then runs every test
+npm install                 # also builds the library into account/dist/
+npm test                    # both packages: the library compiles the contract without keys first
 npm run typecheck
-npm run compile     # a full compile, with proving keys
-npm run build       # the library as JavaScript, in dist/
+npm run build               # both packages as JavaScript, in their dist/
+npm run compile -w account  # a full compile of the library's contract, with proving keys
 ```
 
 ## Packages
 
-Two packages, built to JavaScript and kept `private` until they are
-published:
-- **`@kuiralabs/midnight-account`** (this directory): the runtime-free
-  library in `src/`.
-- **`@kuiralabs/midnight-account-chain`** (`chain/`): the ledger-9 code a
-  client builds on: the reader, the connection, composition, devices and
-  grantees. It carries the compiled contract's JavaScript and compactc's
-  manifest, but not the proving keys: a client fetches them, checks them
-  against that manifest, and passes their directory in (`ProviderPaths`).
-  The owner session, the roster, the bench's agent and the profiles keep
-  their records in `chain/.state/`, so they stay tools of this repository
-  and are not built. Every module is wired to the local network
-  (`src/localnet.ts`) for now: other networks come later.
+Two packages, built to JavaScript:
+- **`@kuiralabs/midnight-account`** (`account/`): the runtime-free library in `account/src/`.
+- **`@kuiralabs/midnight-account-chain`** (`chain/`): the ledger-9 code a client builds on: the reader, the connection, composition, devices and grantees, and the driver (`chain/driver.ts`, exported as `./driver`), through which another wallet's tools run the owner's side with a wallet of their own. It carries the compiled contract's JavaScript and compactc's manifest, but not the proving keys: a client fetches them, checks them against that manifest, and passes their directory in (`ProviderPaths`, or `MIDNIGHT_ACCOUNT_ARTEFACTS_DIR` for the driver). Every module is wired to the local network (`chain/src/localnet.ts`) for now: other networks come later.
 
-Both are linked with `file:` dependencies, and both run built output:
-- **`chain/`** imports the library from its `dist/`. After changing
-  `src/`, run `npm run build` here; `chain/`'s typecheck does it itself. A
-  build overwrites `dist/` in place, so whatever runs from it meanwhile
-  keeps working; `npm run clean` empties it.
-- **`midnight-mandate`** rebuilds both before its tests, its typecheck and
-  its e2e.
-- **Publishing** replaces `chain/`'s `file:..` link to the library with a
-  version range.
+Chain depends on the library by its version, which the workspaces link to `account/` in this repository, so the published package names the same version the repository builds against. Both run built output:
+- **`chain/`** imports the library from `account/dist/`. After changing `account/src/`, run `npm run build -w account`; `chain/`'s typecheck does it itself. A build overwrites `dist/` in place, so whatever runs from it meanwhile keeps working; `npm run clean` empties it.
+- **`midnight-mandate`** rebuilds both before its tests, its typecheck and its e2e.
 
-`contract/Account.compact` carries each gated circuit's domain tag
-precomputed. `node scripts/domainTags.ts --write` regenerates that block from
-the recipes, and a test fails if the two drift.
+`account/contract/Account.compact` carries each gated circuit's domain tag precomputed. `node account/scripts/domainTags.ts --write` regenerates that block from the recipes, and a test fails if the two drift.

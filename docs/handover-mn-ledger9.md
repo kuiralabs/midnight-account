@@ -20,7 +20,7 @@ The decisions marked **open** are the user's.
 
 | Repository | Path | What it is |
 |---|---|---|
-| midnight-bench | `~/Development/midnight-bench` | An independent implementation of MIP-0012 (custody), MIP-0013 (device authorisation), Passport's signature-schemes draft and scoped-grants draft: a 30-circuit account contract (`contract/Account.compact`), a runtime-free TypeScript library (`src/`), and a ledger-9 localnet package (`chain/`) |
+| midnight-bench | `~/Development/midnight-bench` | An independent implementation of MIP-0012 (custody), MIP-0013 (device authorisation), Passport's signature-schemes draft and scoped-grants draft: a 30-circuit account contract (`account/contract/Account.compact`), a runtime-free TypeScript library (`account/src/`), and a ledger-9 localnet package (`chain/`) |
 | midnight-mandate | `~/Development/midnight-mandate` | `@kuiralabs/midnight-mandate`, the Midnight counterpart of `@kuiralabs/arc-mandate`: an MCP connector that lets an agent spend inside a scoped grant on an account. It links midnight-bench's two packages, `@kuiralabs/midnight-account` (the library) and `@kuiralabs/midnight-account-chain` (the chain code), with `file:` dependencies, and runs their built JavaScript (`npm run build` in each) |
 | midnight-wallet-cli | `~/Development/tech-moderator/midnight-wallet-cli` | `mn`, your repository: today on ledger 8 |
 
@@ -141,7 +141,7 @@ The owner device on the k1 arm, which is the arm `mn` would sign with:
 - **What it signs.** The owner device signs ECDSA over secp256k1 with the
   32-byte challenge `h` itself as the digest: raw-digest signing, not
   ECDSA-SHA256 over `h`. The grant arm hashes again, which the device arm
-  does not. midnight-bench signs with `@noble/curves` (`src/crypto/k1.ts`,
+  does not. midnight-bench signs with `@noble/curves` (`account/src/crypto/k1.ts`,
   `chain/src/device.ts`).
 - **Which key.** The plan uses a dedicated secp256k1 key from the seed, not
   the Night key, which signs BIP-340 Schnorr and is the wallet's own.

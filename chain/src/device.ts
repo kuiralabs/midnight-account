@@ -1,7 +1,7 @@
 // Owner device keys as their holder keeps them, signing device calls for the
 // chain build (compact-runtime 0.20.0): a JubJub key on the v1 arm (MIP-0013
 // section 4) or a secp256k1 key on the k1 arm (the schemes draft 4.2). The
-// signatures and challenges are the runtime-free recipes of ../../src; only
+// signatures and challenges are the runtime-free recipes of ../../account/src; only
 // the point types are this runtime's.
 
 import { type JubjubPoint, type Secp256k1Point, constructJubjubPoint } from '@midnight-ntwrk/compact-runtime';

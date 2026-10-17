@@ -1,5 +1,5 @@
 // The account contract as midnight-js takes it: the 0.35.0 build of
-// ../contract/Account.compact (npm run compile) and its `held_coin` witness
+// ../account/contract/Account.compact (npm run compile) and its `held_coin` witness
 // over the wallet-local coin store.
 
 import { fileURLToPath } from 'node:url';
