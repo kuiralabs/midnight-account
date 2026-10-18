@@ -134,25 +134,75 @@ export const requestGrant = (account: string, clientId: string, slot: number, pa
 // A spend proved and balanced, not yet submitted.
 export type ProvedSpend = { readonly tx: VersionedFinalizedTransaction; readonly amount: bigint };
 
-export type AgentSession = Awaited<ReturnType<typeof openAgentOver>>;
+export type AgentSession = Awaited<ReturnType<typeof openAgentWith>>;
 
 // The agent's session for its grant at `slot`. With `mailboxOnly`, the
 // response file is ignored: the agent learns its grant from chain alone.
 export type AgentOptions = { readonly mailboxOnly?: boolean };
 
+// What a session needs of whoever keeps the agent: its keys, the owner's
+// response if it came off chain, and per grant incarnation the running spend
+// and the spends submitted but not yet settled (see the vault, below). The
+// bench's vault is one keeper; a connector with its own store is another.
+export type RunningSpend = { readonly spent: bigint; readonly pending: readonly bigint[] };
+export type AgentKeeper = {
+  readonly account: string;
+  readonly clientId: string;
+  readonly grantee: Grantee;
+  readonly readSecret: Bytes32;
+  readonly response: (grantId: Bytes32) => IssuedResponse | undefined;
+  // `incarnation` is the grant id with the record's `issued_at`, so a grant
+  // re-issued over a tombstone starts from zero.
+  readonly runningSpend: (incarnation: string) => RunningSpend;
+  readonly keepRunningSpend: (incarnation: string, running: RunningSpend) => void;
+};
+
 // The account the agent's vault names, which its connection must be to.
 export const agentAccount = (): string => readVault().account;
+
+// The bench's vault as the keeper for the grant at `slot`. A vault written
+// before incarnations kept the figure by slot; it is adopted on first read,
+// and the record's spent_commit then confirms or refuses it.
+export const vaultKeeper = (slot: number): AgentKeeper => {
+  const vault = readVault();
+  const legacy = String(slot);
+  return {
+    account: vault.account,
+    clientId: vault.clientId,
+    grantee: vaultGrantee(vault),
+    readSecret: fromHex(vault.readSecret, 32),
+    response: readGrantResponse,
+    runningSpend: (incarnation) => {
+      let current = readVault();
+      if (current.spent[incarnation] === undefined && current.spent[legacy] !== undefined) {
+        const { [legacy]: legacySpent, ...spentRest } = current.spent;
+        const { [legacy]: legacyPending, ...pendingRest } = current.pending ?? {};
+        current = { ...current, spent: { ...spentRest, [incarnation]: legacySpent }, pending: legacyPending === undefined ? pendingRest : { ...pendingRest, [incarnation]: legacyPending } };
+        writeVault(current);
+      }
+      return { spent: BigInt(current.spent[incarnation] ?? '0'), pending: (current.pending?.[incarnation] ?? []).map(BigInt) };
+    },
+    keepRunningSpend: (incarnation, { spent, pending }) => {
+      const current = readVault();
+      writeVault({ ...current, spent: { ...current.spent, [incarnation]: spent.toString() }, pending: { ...current.pending, [incarnation]: pending.map(String) } });
+    },
+  };
+};
 
 // The agent's session over a connection the caller made to the vault's
 // account, with the wallet that pays its fees: the grantee key, the read
 // secret and the running spend are the vault's, whoever pays.
-export const openAgentOver = async (connection: Connection & { readonly wallet: FeeWallet }, slot: number, { mailboxOnly = false }: AgentOptions = {}) => {
-  let vault = readVault();
-  if (vault.account !== connection.address) throw new Error(`the connection is to ${connection.address}, not the vault's account ${vault.account}`);
-  const grantee = vaultGrantee(vault);
-  const self: Bytes32 = fromHex(vault.account, 32);
-  const grantId = grantIdFor(self, grantee.key, vault.clientId, slot);
-  const readSecret = fromHex(vault.readSecret, 32);
+export const openAgentOver = (connection: Connection & { readonly wallet: FeeWallet }, slot: number, options: AgentOptions = {}) =>
+  openAgentWith(connection, slot, vaultKeeper(slot), options);
+
+// The agent's session over a connection the caller made to the keeper's
+// account, with the wallet that pays its fees, and the keys and running
+// spend the keeper holds.
+export const openAgentWith = async (connection: Connection & { readonly wallet: FeeWallet }, slot: number, keeper: AgentKeeper, { mailboxOnly = false }: AgentOptions = {}) => {
+  if (keeper.account !== connection.address) throw new Error(`the connection is to ${connection.address}, not the agent's account ${keeper.account}`);
+  const { grantee, readSecret } = keeper;
+  const self: Bytes32 = fromHex(keeper.account, 32);
+  const grantId = grantIdFor(self, grantee.key, keeper.clientId, slot);
   const { account, providers, readLedger } = connection;
 
   // What the agent knows of its grant: from the grant mailbox on chain when
@@ -164,7 +214,7 @@ export const openAgentOver = async (connection: Connection & { readonly wallet: 
     const state = await readLedger();
     const fromChain = readMailbox(state, readSecret, grantId, self);
     if (fromChain !== undefined) return { grant: fromChain, source: 'mailbox' };
-    const response = mailboxOnly ? undefined : readGrantResponse(grantId);
+    const response = mailboxOnly ? undefined : keeper.response(grantId);
     if (response === undefined) return undefined;
     if (hexOf(response.grantId) !== hexOf(grantId) || response.slot !== slot) throw new Error('the response file is for another grant');
     const fallback = grantFromMessages(state, readSecret, grantId, self, response.parts);
@@ -174,7 +224,7 @@ export const openAgentOver = async (connection: Connection & { readonly wallet: 
   if (first === undefined) throw new Error('no current response for this grant, in the mailbox or a response file: reconnect to the owner');
   let learned: Learned = first;
   const scope = learned.grant.scope;
-  const issued: Issued = { clientId: vault.clientId, slot, scope };
+  const issued: Issued = { clientId: keeper.clientId, slot, scope };
 
   // After a rotation the owner re-seals, through the mailbox: a stale secret
   // is replaced by reading it again, and only a missing re-seal is an error.
@@ -201,32 +251,21 @@ export const openAgentOver = async (connection: Connection & { readonly wallet: 
     return walkInbox(await readLedger(), [learned.grant.encSecret], self, await readAccountZswap(connection.address));
   };
 
-  // This incarnation's key in the vault. A vault written before incarnations
-  // kept the figure by slot; it is adopted here, and the record's
-  // spent_commit then confirms or refuses it.
+  // This incarnation's running spend, as the keeper holds it.
   const key = `${hexOf(grantId)}@${(await record()).issuedAt}`;
-  const legacy = String(slot);
-  if (vault.spent[key] === undefined && vault.spent[legacy] !== undefined) {
-    const { [legacy]: legacySpent, ...spentRest } = vault.spent;
-    const { [legacy]: legacyPending, ...pendingRest } = vault.pending ?? {};
-    vault = { ...vault, spent: { ...spentRest, [key]: legacySpent }, pending: legacyPending === undefined ? pendingRest : { ...pendingRest, [key]: legacyPending } };
-    writeVault(vault);
-  }
-  const spent = (): bigint => BigInt(vault.spent[key] ?? '0');
-  const pending = (): readonly bigint[] => (vault.pending?.[key] ?? []).map(BigInt);
-  const withPending = (amounts: readonly bigint[]): AgentVault => ({ ...vault, pending: { ...vault.pending, [key]: amounts.map(String) } });
-
-  const markPending = (amount: bigint): void => {
-    vault = withPending([...pending(), amount]);
-    writeVault(vault);
+  let running = keeper.runningSpend(key);
+  const keep = (next: RunningSpend): void => {
+    running = next;
+    keeper.keepRunningSpend(key, next);
   };
+  const spent = (): bigint => running.spent;
+  const pending = (): readonly bigint[] => running.pending;
+
+  const markPending = (amount: bigint): void => keep({ spent: spent(), pending: [...pending(), amount] });
 
   // A settled spend advances the record's nonce, so no other pending spend
   // can land any more.
-  const recordSpend = (amount: bigint): void => {
-    vault = { ...withPending([]), spent: { ...vault.spent, [key]: (spent() + amount).toString() } };
-    writeVault(vault);
-  };
+  const recordSpend = (amount: bigint): void => keep({ spent: spent() + amount, pending: [] });
 
   // The running spend checked against the record's `spent_commit`: a pending
   // spend that landed is counted, and any other disagreement is refused

@@ -38,7 +38,8 @@
     "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.1",
     "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.1",
     "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
-    "@midnightntwrk/wallet-sdk": "2.0.0-rc.0"
+    "@midnightntwrk/wallet-sdk": "2.0.0-rc.0",
+    "@scure/base": "2.0.0"
   },
   "devDependencies": {
     "@midnight-ntwrk/testkit-js": "5.0.0-rc.1",

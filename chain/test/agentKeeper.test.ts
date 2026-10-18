@@ -1,0 +1,81 @@
+// The bench's vault as the agent's keeper: the keys it holds, the running
+// spend per grant incarnation, and a figure an older vault kept by slot,
+// adopted on first read. Each case runs the module in a child process with a
+// state directory of its own, since the vault's path is fixed at load.
+
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+
+const AGENT = fileURLToPath(new URL('../src/agent.ts', import.meta.url));
+const ACCOUNT = 'ab'.repeat(32);
+const INCARNATION = `${'cd'.repeat(32)}@7`;
+
+const made: string[] = [];
+after(() => {
+  for (const directory of made) rmSync(directory, { recursive: true, force: true });
+});
+
+// A state directory holding `vault` as the agent's vault.
+const stateWith = (vault: Record<string, unknown>): string => {
+  const directory = mkdtempSync(join(tmpdir(), 'bench-agent-keeper-'));
+  made.push(directory);
+  writeFileSync(join(directory, 'agent.json'), JSON.stringify(vault));
+  return directory;
+};
+
+const VAULT = { account: ACCOUNT, clientId: 'rdns:io.github.kuiralabs.bench-agent', granteeArm: 'v1', granteeSk: '12345', readSecret: 'ef'.repeat(32) };
+
+// Runs `body` (module code with `keeper` in scope, for the grant at slot 1)
+// against the state directory, and returns what it printed.
+const withKeeper = async (state: string, body: string): Promise<string> => {
+  const script = `const { vaultKeeper } = await import(${JSON.stringify(AGENT)}); const keeper = vaultKeeper(1); ${body}`;
+  const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, MIDNIGHT_ACCOUNT_STATE_DIR: state }, encoding: 'utf8' });
+  return stdout.trim();
+};
+
+const vaultIn = (state: string) => JSON.parse(readFileSync(join(state, 'agent.json'), 'utf8'));
+
+describe("the bench's vault as the agent's keeper", () => {
+  it('holds the account, the origin and the keys the vault names', async () => {
+    const state = stateWith({ ...VAULT, spent: {} });
+    const out = await withKeeper(state, "console.log(JSON.stringify({ account: keeper.account, clientId: keeper.clientId, arm: keeper.grantee.arm, read: Buffer.from(keeper.readSecret).toString('hex') }))");
+    assert.deepEqual(JSON.parse(out), { account: ACCOUNT, clientId: VAULT.clientId, arm: 'v1', read: VAULT.readSecret });
+  });
+
+  it('starts an incarnation it has never seen from nothing', async () => {
+    const state = stateWith({ ...VAULT, spent: {} });
+    const out = await withKeeper(state, `const r = keeper.runningSpend(${JSON.stringify(INCARNATION)}); console.log(r.spent + ' ' + r.pending.length)`);
+    assert.equal(out, '0 0');
+  });
+
+  it('keeps a running spend and its pending spends, and reads them back', async () => {
+    const state = stateWith({ ...VAULT, spent: {} });
+    await withKeeper(state, `keeper.keepRunningSpend(${JSON.stringify(INCARNATION)}, { spent: 300000n, pending: [100000n] })`);
+    assert.deepEqual(vaultIn(state).spent, { [INCARNATION]: '300000' });
+    assert.deepEqual(vaultIn(state).pending, { [INCARNATION]: ['100000'] });
+    const out = await withKeeper(state, `const r = keeper.runningSpend(${JSON.stringify(INCARNATION)}); console.log(r.spent + ' ' + r.pending.join(','))`);
+    assert.equal(out, '300000 100000');
+  });
+
+  it('adopts a figure an older vault kept by slot, once, under the incarnation', async () => {
+    const state = stateWith({ ...VAULT, spent: { 1: '250000' }, pending: { 1: ['50000'] } });
+    const out = await withKeeper(state, `const r = keeper.runningSpend(${JSON.stringify(INCARNATION)}); console.log(r.spent + ' ' + r.pending.join(','))`);
+    assert.equal(out, '250000 50000');
+    assert.deepEqual(vaultIn(state).spent, { [INCARNATION]: '250000' });
+    assert.deepEqual(vaultIn(state).pending, { [INCARNATION]: ['50000'] });
+  });
+
+  it('leaves the other grants of the vault as they were', async () => {
+    const other = `${'ee'.repeat(32)}@3`;
+    const state = stateWith({ ...VAULT, spent: { [other]: '9' }, pending: { [other]: ['1'] } });
+    await withKeeper(state, `keeper.keepRunningSpend(${JSON.stringify(INCARNATION)}, { spent: 5n, pending: [] })`);
+    assert.deepEqual(vaultIn(state).spent, { [other]: '9', [INCARNATION]: '5' });
+    assert.deepEqual(vaultIn(state).pending, { [other]: ['1'], [INCARNATION]: [] });
+  });
+});
