@@ -35,8 +35,9 @@ those documents, never from Passport's code:
 end to end by an owner and an agent. See `chain/README.md`.
 
 **Findings** for Passport, midnight-js, Compact and the node are drafted in
-`docs/findings/`. The plan for the agent connector, `midnight-mandate`, is
-`docs/agent-cli-proposal.md`.
+`docs/findings/`. The plan for the agent connector, `midnight-mandate`, its
+decisions and its progress are in `kuiralabs/midnight-agents-internal`
+(`plan/PHASE_2.md`, `DECISIONS.md` and `STATUS.md`).
 
 **Evidence:**
 - **Passport's 34 published vectors match three ways**, byte for byte, on both grantee arms: Passport's compiled contract, the TypeScript recipes, and this contract's compiled circuits.

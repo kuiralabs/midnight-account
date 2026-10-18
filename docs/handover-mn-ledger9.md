@@ -25,8 +25,9 @@ The decisions marked **open** are the user's.
 | midnight-wallet-cli | `~/Development/tech-moderator/midnight-wallet-cli` | `mn`, your repository: today on ledger 8 |
 
 Read first:
-- `midnight-bench/docs/agent-cli-proposal.md`: the agreed plan and its
-  progress.
+- `midnight-agents-internal/plan/PHASE_2.md` (until 18 October,
+  `midnight-bench/docs/agent-cli-proposal.md`): the agreed plan; its
+  progress is in that repository's `STATUS.md`.
 - `midnight-bench/chain/README.md`: what runs on chain, and how.
 - `midnight-mandate/README.md`: the connector.
 
