@@ -54,7 +54,7 @@ export const accountReader = (address: string): AccountReader => {
 // - live: the grant can be spent, with its scope rebuilt from the message.
 export type GrantStanding =
   | { readonly status: 'awaiting-owner' | 'revoked' | 'stale' | 'expired' | 'other-read-key' | 'awaiting-response' }
-  | { readonly status: 'live'; readonly scope: GrantScope; readonly encSecret: Bytes32; readonly nonce: bigint; readonly spentCommit: Bytes32 };
+  | { readonly status: 'live'; readonly scope: GrantScope; readonly encSecret: Bytes32; readonly nonce: bigint; readonly spentCommit: Bytes32; readonly issuedAt: bigint };
 
 // `fallback` holds sealed messages that arrived off chain (a response link),
 // read beside the inbox and verified the same way.
@@ -75,7 +75,7 @@ export const grantStanding = (
   const inbox = Array.from({ length: Number(state.inbox_count) }, (_, index) => state.inbox.lookup(BigInt(index)));
   const grant = grantFromMessages(state, readSecret, grantId, self, [...inbox, ...fallback]);
   if (grant === undefined) return { status: 'awaiting-response' };
-  return { status: 'live', scope: grant.scope, encSecret: grant.encSecret, nonce: record.nonce, spentCommit: record.spent_commit };
+  return { status: 'live', scope: grant.scope, encSecret: grant.encSecret, nonce: record.nonce, spentCommit: record.spent_commit, issuedAt: record.issued_at };
 };
 
 const SLOT_COUNT = 256;

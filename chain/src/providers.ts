@@ -21,7 +21,9 @@ export type AccountProviders = MidnightProviders<AccountCircuitId, string, Accou
 // as the repository's own build is; or a cache that fetches each file as it is
 // first needed (artefacts.ts). Either way midnight-js checks every file
 // against the manifest as it reads it.
-export type ProviderPaths = { readonly store: string; readonly artefacts: string | ArtefactCache };
+// `database` is where the private-state LevelDB lives, midnight-js's default
+// (midnight-level-db, under the working directory) unless the caller names one.
+export type ProviderPaths = { readonly store: string; readonly artefacts: string | ArtefactCache; readonly database?: string };
 
 // Whoever balances a transaction, pays its fees and submits it. The testkit's
 // wallet over a genesis seed is one; any wallet that offers midnight-js's two
@@ -39,7 +41,7 @@ const STORE_PASSWORD = 'Answer to the Ultimate Question of Life, the Universe, a
 // before this function existed are still found.
 const storeAccountOf = (wallet: FeeWallet): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
 
-export const accountProviders = (wallet: FeeWallet, { store, artefacts }: ProviderPaths): AccountProviders => {
+export const accountProviders = (wallet: FeeWallet, { store, artefacts, database }: ProviderPaths): AccountProviders => {
   const zkConfigProvider = typeof artefacts === 'string' ? new NodeZkConfigProvider<AccountCircuitId>(artefacts) : artefacts.provider<AccountCircuitId>();
   return {
     privateStateProvider: levelPrivateStateProvider({
@@ -47,6 +49,7 @@ export const accountProviders = (wallet: FeeWallet, { store, artefacts }: Provid
       signingKeyStoreName: `${store}-signing-keys`,
       privateStoragePasswordProvider: () => STORE_PASSWORD,
       accountId: storeAccountOf(wallet),
+      ...(database === undefined ? {} : { midnightDbName: database }),
     }),
     publicDataProvider: indexerPublicDataProvider(LOCALNET.indexer, LOCALNET.indexerWS),
     zkConfigProvider,
