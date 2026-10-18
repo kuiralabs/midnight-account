@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { ZKConfigRegistry, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from '../src/account.ts';
 import { ACCOUNT_BUILD_ID, ArtefactFetchError, BUILD_RELEASE, artefactCache, artefactFailureIn } from '../src/artefacts.ts';
@@ -293,13 +294,13 @@ describe("midnight-js's provider over the cache", () => {
 });
 
 // Where every party's proofs find their artefacts, as the profile module
-// settles it from the environment when it loads.
+// settles it from the environment the first time a party proves.
 const artefactsWith = (env: Record<string, string>): Promise<{ readonly artefacts?: string; readonly refusal?: string }> => {
   const environment: NodeJS.ProcessEnv = { ...process.env };
   delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
   delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE;
   Object.assign(environment, env);
-  const script = `import(${JSON.stringify(PROFILE)}).then(({ ARTEFACTS }) => console.log(typeof ARTEFACTS === 'string' ? ARTEFACTS : ARTEFACTS.directory), (error) => { console.error(error.message); process.exit(1); })`;
+  const script = `import(${JSON.stringify(PROFILE)}).then(({ artefacts }) => { const settled = artefacts(); console.log(typeof settled === 'string' ? settled : settled.directory); }).catch((error) => { console.error(error.message); process.exit(1); })`;
   return new Promise((resolve) => {
     execFile(process.execPath, ['--input-type=module', '-e', script], { env: environment, encoding: 'utf8' }, (error, stdout, stderr) =>
       resolve(error === null ? { artefacts: stdout.trim() } : { refusal: stderr.trim() }),
@@ -323,5 +324,13 @@ describe('the artefacts a profile proves with', () => {
 
   it('refuse a source with no cache to fetch into', async () => {
     assert.match((await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() })).refusal ?? '', /needs MIDNIGHT_ACCOUNT_ARTEFACTS_DIR/);
+  });
+
+  it('are not settled on import: a caller with paths of its own loads the agent session whatever the environment', async () => {
+    const environment: NodeJS.ProcessEnv = { ...process.env, MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() };
+    delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
+    const agent = fileURLToPath(new URL('../src/agent.ts', import.meta.url));
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(agent)}); console.log(typeof m.openAgentWith)`], { env: environment, encoding: 'utf8' });
+    assert.equal(stdout.trim(), 'function');
   });
 });

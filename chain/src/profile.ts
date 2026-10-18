@@ -58,7 +58,9 @@ const profileStore = (base: string): string => (PROFILE === undefined ? base : `
 const KEYS = 'keys';
 
 // The proving artefacts every party proves with: a cache in the directory the
-// caller names, else this package's own build, if it holds them.
+// caller names, else this package's own build, if it holds them. Settled the
+// first time a party proves, not on import, so a caller that brings its own
+// paths (a connector with a cache of its own) imports this freely.
 const artefactsFromEnvironment = (): string | ArtefactCache => {
   const directory = process.env.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
   const source = process.env.MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE;
@@ -71,10 +73,16 @@ const artefactsFromEnvironment = (): string | ArtefactCache => {
   return artefactCache(directory, source === undefined ? {} : { source });
 };
 
-export const ARTEFACTS = artefactsFromEnvironment();
+let settled: string | ArtefactCache | undefined;
+export const artefacts = (): string | ArtefactCache => (settled ??= artefactsFromEnvironment());
 
 // Each party's providers for this profile.
-const pathsFor = (base: string): ProviderPaths => ({ store: profileStore(base), artefacts: ARTEFACTS });
+const pathsFor = (base: string): ProviderPaths => ({
+  store: profileStore(base),
+  get artefacts() {
+    return artefacts();
+  },
+});
 export const OWNER_PATHS = pathsFor('midnight-bench-account');
 export const AGENT_PATHS = pathsFor('midnight-bench-agent');
 export const PAYEE_PATHS = pathsFor('midnight-bench-payee');

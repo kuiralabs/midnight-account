@@ -46,7 +46,7 @@ import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './
 import type { Connection, ShieldedAddress } from './connect.ts';
 import { type Grantee, freshGrantee, granteeFromVault } from './grantee.ts';
 import { PAYEE_PATHS, ensureStateDir, stateFile } from './profile.ts';
-import { type FeeWallet, PRIVATE_STATE_ID } from './providers.ts';
+import { type FeeWallet, PRIVATE_STATE_ID, type ProviderPaths } from './providers.ts';
 
 export const AGENT_VAULT = stateFile('agent.json');
 export const GRANT_REQUEST = stateFile('grant-request.json');
@@ -138,7 +138,9 @@ export type AgentSession = Awaited<ReturnType<typeof openAgentWith>>;
 
 // The agent's session for its grant at `slot`. With `mailboxOnly`, the
 // response file is ignored: the agent learns its grant from chain alone.
-export type AgentOptions = { readonly mailboxOnly?: boolean };
+// `payeePaths` are where a payment to a contract keeps the payee's claim and
+// finds its proving artefacts, the profile's own unless the caller names them.
+export type AgentOptions = { readonly mailboxOnly?: boolean; readonly payeePaths?: ProviderPaths };
 
 // What a session needs of whoever keeps the agent: its keys, the owner's
 // response if it came off chain, and per grant incarnation the running spend
@@ -198,7 +200,7 @@ export const openAgentOver = (connection: Connection & { readonly wallet: FeeWal
 // The agent's session over a connection the caller made to the keeper's
 // account, with the wallet that pays its fees, and the keys and running
 // spend the keeper holds.
-export const openAgentWith = async (connection: Connection & { readonly wallet: FeeWallet }, slot: number, keeper: AgentKeeper, { mailboxOnly = false }: AgentOptions = {}) => {
+export const openAgentWith = async (connection: Connection & { readonly wallet: FeeWallet }, slot: number, keeper: AgentKeeper, { mailboxOnly = false, payeePaths = PAYEE_PATHS }: AgentOptions = {}) => {
   if (keeper.account !== connection.address) throw new Error(`the connection is to ${connection.address}, not the agent's account ${keeper.account}`);
   const { grantee, readSecret } = keeper;
   const self: Bytes32 = fromHex(keeper.account, 32);
@@ -344,7 +346,7 @@ export const openAgentWith = async (connection: Connection & { readonly wallet: 
     await settleSpent();
     const send = await unprovenContractSpend(coin, fromHex(payee, 32), amount);
     const sent = sentCoinOf(coin, amount);
-    const composed = await withClaim(await payeeProviders(connection.wallet, payee, PAYEE_PATHS), payee, sent, send);
+    const composed = await withClaim(await payeeProviders(connection.wallet, payee, payeePaths), payee, sent, send);
     markPending(amount);
     try {
       const finalized = await submitComposed(providers, composed);
