@@ -305,12 +305,16 @@ const openRoster = (session: Session) => {
 // holds exactly one; or, when the id or slot names only grants the roster
 // already holds as revoked, those. A revocation an interrupted run left owing
 // its rotation is finished before the target is looked for, so naming that
-// grant again finds it revoked, and says so.
+// grant again finds it revoked, and says so. A grant the roster holds as
+// revoked but the chain holds as active (issued again under its id from
+// another copy of the roster) is revocable: the chain is what spends.
 export type RevocationTarget = { readonly entry: RosterEntry } | { readonly alreadyRevoked: readonly string[] };
 
-export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot: string): RevocationTarget => {
+export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot: string, isActiveOnChain: (grantId: string) => boolean): RevocationTarget => {
   const named = entries.filter((entry) => entry.grantId === grantIdOrSlot || String(entry.slot) === grantIdOrSlot);
-  const revocable = named.filter((entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking');
+  const revocable = named.filter(
+    (entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking' || (entry.status === 'revoked' && isActiveOnChain(entry.grantId)),
+  );
   const byId = revocable.find((entry) => entry.grantId === grantIdOrSlot);
   if (byId !== undefined) return { entry: byId };
   if (revocable.length === 1 && revocable[0] !== undefined) return { entry: revocable[0] };
@@ -381,7 +385,8 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
 export const revokeReadGrants = async (session: Session, grantIdsOrSlots: readonly string[], beforeRotation?: () => Promise<void>): Promise<Revocation> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
-  const targets = grantIdsOrSlots.map((target) => revocationTarget(roster.entries(), target));
+  const state = await session.readLedger();
+  const targets = grantIdsOrSlots.map((target) => revocationTarget(roster.entries(), target, (grantId) => recordOf(state, grantId)?.active === true));
   const entries = [...new Map(targets.flatMap((target) => ('entry' in target ? [[target.entry.grantId, target.entry] as const] : []))).values()];
   const alreadyRevoked = [...new Set(targets.flatMap((target) => ('alreadyRevoked' in target ? target.alreadyRevoked : [])))];
   if (entries.length === 0) return { revoked: [], alreadyRevoked };

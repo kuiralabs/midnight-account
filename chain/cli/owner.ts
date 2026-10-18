@@ -19,6 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '@kuiralabs/midnight-account';
 import { DEFAULT_LIMITS, type GrantLimits, exhaustedGrants, issueReadGrant, listRoster, revokeEveryGrant, revokeReadGrant, revokeReadGrants, termsFor } from '../src/issuance.ts';
+import { artefactFailureIn } from '../src/artefacts.ts';
 import type { Session } from '../src/session.ts';
 
 const EXIT_OK = 0;
@@ -272,7 +273,8 @@ export const runOwner = async (argv: readonly string[], open: () => Promise<Sess
     await command.run(session, flags, out);
     return EXIT_OK;
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    const reported = artefactFailureIn(error);
+    console.error(reported instanceof Error ? reported.message : String(reported));
     return error instanceof UsageError ? EXIT_USAGE : EXIT_FAILED;
   } finally {
     await session?.close();

@@ -8,8 +8,9 @@
 // fetched file is kept only if it matches, so a key is as trusted as this
 // package, wherever it came from. The cache is laid out as compactc's output,
 // manifest included, so midnight-js's own provider checks every file again as
-// it reads it. A wrong proving key could not spend anything anyway: the node
-// verifies every proof against the verifier key the account holds on chain.
+// it reads it, against that manifest pinned by its hash. A wrong proving key
+// could not spend anything anyway: the node verifies every proof against the
+// verifier key the account holds on chain.
 //
 // Where from: the build's release in kuiralabs/midnight-account-artifacts by
 // default, or a source the caller names:
@@ -35,6 +36,13 @@ const ARTEFACT_RELEASES = 'https://github.com/kuiralabs/midnight-account-artifac
 
 // A fetch is abandoned when no bytes arrive for this long.
 const FETCH_STALL_MS = 60_000;
+// A temporary file untouched for this many stall periods is a dead fetch's:
+// a live one writes at least once a period, or gives up.
+const ABANDONED_AFTER_STALLS = 2;
+// A file this large is said as it is fetched, and once it is in: it can take minutes.
+const SAID_FROM_BYTES = 1_000_000;
+const BYTES_PER_MB = 1_000_000;
+const MS_PER_S = 1000;
 // A build's id: this many hex digits of its manifest's SHA-256.
 const BUILD_ID_HEX_DIGITS = 16;
 
@@ -50,9 +58,10 @@ type FileEntry = { readonly type: 'file'; readonly size: number; readonly hash: 
 type Manifest = { readonly [directory in ArtefactDirectory]: Readonly<Record<string, FileEntry | { readonly type: 'directory' }>> };
 
 const manifestBytes = (): Buffer => readFileSync(join(ACCOUNT_BUILD, COMPILER, MANIFEST));
+const MANIFEST_SHA256 = createHash('sha256').update(manifestBytes()).digest('hex');
 
 // This package's build of the account, by the hash of its manifest.
-export const ACCOUNT_BUILD_ID = createHash('sha256').update(manifestBytes()).digest('hex').slice(0, BUILD_ID_HEX_DIGITS);
+export const ACCOUNT_BUILD_ID = MANIFEST_SHA256.slice(0, BUILD_ID_HEX_DIGITS);
 
 // This build's release, the source when none is named.
 export const BUILD_RELEASE = `${ARTEFACT_RELEASES}build-${ACCOUNT_BUILD_ID}/`;
@@ -73,20 +82,28 @@ const zkirFile = (circuit: string): ArtefactFile => [ZKIR_DIRECTORY, `${circuit}
 
 const hasCode = (error: unknown, code: string): boolean => error instanceof Error && 'code' in error && error.code === code;
 
-// A temporary file beside `path`, named for the process writing it, so a run
-// can tell a dead process's leftovers from a live one's.
+// A fetch that failed: what midnight-js is told when a file can't be had.
+export class ArtefactFetchError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'ArtefactFetchError';
+  }
+}
+
+// The error to report for `error`. midnight-js looks a contract's circuit up
+// by first reading its verifier key, and takes any failure to read it for the
+// circuit's absence: a cache that could not fetch the key is then said to be
+// "missing or stale", the fetch's own error kept only as a cause. The cache
+// is the only source, so that failure is what happened.
+export const artefactFailureIn = (error: unknown): unknown => {
+  if (!(error instanceof Error) || error.name !== 'ZKArtifactNotFoundError' || !('suppressedErrors' in error) || !Array.isArray(error.suppressedErrors)) return error;
+  return error.suppressedErrors.find((suppressed) => suppressed instanceof ArtefactFetchError) ?? error;
+};
+
+// A temporary file beside `path`, unique to the process and the fetch.
 const TEMPORARY_RANDOM_BYTES = 6;
 const temporaryPath = (path: string): string => `${path}.${process.pid}.${randomBytes(TEMPORARY_RANDOM_BYTES).toString('hex')}.tmp`;
-const TEMPORARY_NAME = new RegExp(`\\.(\\d+)\\.[0-9a-f]{${TEMPORARY_RANDOM_BYTES * 2}}\\.tmp$`);
-
-const isRunning = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (cause) {
-    return hasCode(cause, 'EPERM');
-  }
-};
+const TEMPORARY_NAME = new RegExp(`\\.\\d+\\.[0-9a-f]{${TEMPORARY_RANDOM_BYTES * 2}}\\.tmp$`);
 
 // Removes a file another process may be removing at the same moment.
 const removeIfThere = (path: string): void => {
@@ -114,6 +131,23 @@ const sha256Of = async (path: string): Promise<string> => {
 
 const matches = async (path: string, entry: FileEntry): Promise<boolean> => sizeOf(path) === entry.size && (await sha256Of(path)) === entry.hash;
 
+// A whole file that is not the manifest's: fetching it again gets the same.
+class NotThisBuildsFile extends Error {}
+
+// Throws when a fetched file is not the manifest's: cut short, or another file.
+const checkFetched = async (path: string, entry: FileEntry): Promise<void> => {
+  const size = sizeOf(path) ?? 0;
+  if (size !== entry.size) throw new Error(`got ${size} of the manifest's ${entry.size} bytes`);
+  if ((await sha256Of(path)) !== entry.hash) throw new NotThisBuildsFile("its SHA-256 is not the manifest's: not this build's file, refused");
+};
+
+// What failed, with the system's own reason (fetch says only "fetch failed").
+const reasonOf = (cause: unknown): string => {
+  if (!(cause instanceof Error)) return String(cause);
+  if (!(cause.cause instanceof Error)) return cause.message;
+  return `${cause.message} (${'code' in cause.cause ? String(cause.cause.code) : cause.cause.message})`;
+};
+
 type Source = { readonly kind: 'url'; readonly base: URL } | { readonly kind: 'directory'; readonly path: string };
 
 const sourceOf = (source: string): Source => {
@@ -139,7 +173,7 @@ const download = async (url: URL, temporary: string, entry: FileEntry, stallMs: 
   try {
     const response = await fetch(url, { signal: controller.signal });
     const body = response.body;
-    if (!response.ok || body === null) throw new Error(`HTTP ${response.status}`);
+    if (!response.ok || body === null) throw new Error(`the server answered HTTP ${response.status}`);
     let received = 0;
     await pipeline(async function* () {
       for await (const chunk of body) {
@@ -170,17 +204,19 @@ export type ArtefactCacheOptions = {
   // Where missing files are fetched from: this build's release by default.
   readonly source?: string;
   readonly stallMs?: number;
+  // Where a large file's fetch is said: console.log, which a caller shows as progress.
+  readonly say?: (line: string) => void;
 };
 
 // The cache for this build under `root` (its own directory there, named by the
 // build's id, so two builds' files never mix): the manifest is placed in it,
 // and what a killed fetch left is removed.
-export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS }: ArtefactCacheOptions = {}): ArtefactCache => {
+export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS, say = console.log }: ArtefactCacheOptions = {}): ArtefactCache => {
   if (!isAbsolute(root)) throw new Error(`the proving artefacts' cache must be an absolute path, not ${JSON.stringify(root)}`);
   const from = sourceOf(source);
   const directory = join(root, ACCOUNT_BUILD_ID);
   placeCompilerFiles(directory);
-  removeAbandoned(directory);
+  removeAbandoned(directory, ABANDONED_AFTER_STALLS * Math.max(stallMs, FETCH_STALL_MS));
 
   // One fetch per file at a time: a second ask waits for the first.
   const inFlight = new Map<string, Promise<void>>();
@@ -191,7 +227,7 @@ export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = 
     const fetching = (async () => {
       const target = join(directory, folder, name);
       const entry = entryOf(folder, name);
-      if (!(await matches(target, entry))) await fetchInto(from, folder, name, target, entry, stallMs);
+      if (!(await matches(target, entry))) await fetchInto(from, folder, name, target, entry, stallMs, say);
     })().finally(() => inFlight.delete(relative));
     inFlight.set(relative, fetching);
     return fetching;
@@ -201,7 +237,8 @@ export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = 
     for (const circuit of circuits) for (const file of [proverKeyFile(circuit), verifierKeyFile(circuit), zkirFile(circuit)]) await ensureFile(file);
   };
 
-  const provider = <K extends string>(): ZKConfigProvider<K> => new FetchingZkConfigProvider<K>(new NodeZkConfigProvider<K>(directory), ensureFile);
+  const provider = <K extends string>(): ZKConfigProvider<K> =>
+    new FetchingZkConfigProvider<K>(new NodeZkConfigProvider<K>(directory, { expectedManifestHash: MANIFEST_SHA256 }), ensureFile);
   return { directory, ensure, provider };
 };
 
@@ -245,7 +282,7 @@ const placeCompilerFiles = (directory: string): void => {
     const target = join(directory, COMPILER, name);
     if (existsSync(target)) {
       if (readFileSync(target).equals(ours)) continue;
-      throw new Error(`${target} is another build's: the cache ${directory} is not this build's`);
+      throw new Error(`${target} is another build's, in the cache named for this build: remove ${directory} and run again`);
     }
     const temporary = temporaryPath(target);
     writeFileSync(temporary, ours);
@@ -253,26 +290,46 @@ const placeCompilerFiles = (directory: string): void => {
   }
 };
 
-// Removes the temporary files of fetches whose process is gone (killed
-// mid-download); a running process's own are left alone.
-const removeAbandoned = (directory: string): void => {
-  for (const folder of ARTEFACT_DIRECTORIES) {
+// Removes the temporary files of fetches that died (killed mid-download):
+// those untouched for `abandonedAfterMs`. Their age says so whichever process,
+// host or container wrote them; a live fetch's own are left alone.
+const removeAbandoned = (directory: string, abandonedAfterMs: number): void => {
+  for (const folder of [...ARTEFACT_DIRECTORIES, COMPILER]) {
     const path = join(directory, folder);
     if (!existsSync(path)) continue;
     for (const name of readdirSync(path)) {
-      const pid = TEMPORARY_NAME.exec(name)?.[1];
-      if (pid !== undefined && !isRunning(Number(pid))) removeIfThere(join(path, name));
+      if (!TEMPORARY_NAME.test(name)) continue;
+      const file = join(path, name);
+      try {
+        if (Date.now() - statSync(file).mtimeMs > abandonedAfterMs) removeIfThere(file);
+      } catch (cause) {
+        if (!hasCode(cause, 'ENOENT')) throw cause;
+      }
     }
+  }
+};
+
+// Moves a checked file into place. Another process may have placed the same
+// file there first: where the system refuses to replace it (Windows, while it
+// is open), the file in place is kept if it is the manifest's.
+const placeFile = async (temporary: string, target: string, entry: FileEntry): Promise<void> => {
+  try {
+    renameSync(temporary, target);
+  } catch (cause) {
+    if (!(await matches(target, entry))) throw cause;
   }
 };
 
 // Fetches one file to a temporary path beside `target`, checks it against its
 // manifest entry, and only then moves it into place. A URL serves it under its
 // own name, a directory under its compactc directory.
-const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string, target: string, entry: FileEntry, stallMs: number): Promise<void> => {
+const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string, target: string, entry: FileEntry, stallMs: number, say: (line: string) => void): Promise<void> => {
   mkdirSync(dirname(target), { recursive: true });
   const temporary = temporaryPath(target);
   const from = source.kind === 'url' ? urlOf(source.base, name).href : join(source.path, folder, name);
+  const isSaid = entry.size >= SAID_FROM_BYTES;
+  const startedAt = Date.now();
+  if (isSaid) say(`  fetching ${folder}/${name} (${Math.round(entry.size / BYTES_PER_MB)} MB), once, from ${source.kind === 'url' ? source.base.host : source.path}`);
   try {
     if (source.kind === 'url') {
       await download(new URL(from), temporary, entry, stallMs);
@@ -280,11 +337,13 @@ const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string
       if (!existsSync(from)) throw new Error('not found');
       await copyFile(from, temporary);
     }
-    if (!(await matches(temporary, entry))) throw new Error("not this build's file: refused");
-    renameSync(temporary, target);
+    await checkFetched(temporary, entry);
+    await placeFile(temporary, target, entry);
   } catch (cause) {
-    throw new Error(`${folder}/${name} from ${from}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+    const remedy = cause instanceof NotThisBuildsFile ? 'Fetch from a source that holds this build' : 'Run the command again to retry; what was fetched before is kept';
+    throw new ArtefactFetchError(`could not fetch the proving artefact ${folder}/${name} from ${from}: ${reasonOf(cause)}. ${remedy}.`, { cause });
   } finally {
     removeIfThere(temporary);
   }
+  if (isSaid) say(`  fetched ${folder}/${name} in ${((Date.now() - startedAt) / MS_PER_S).toFixed(1)} s`);
 };

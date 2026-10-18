@@ -14,6 +14,8 @@
 //                                      published package, which carries none (src/artefacts.ts)
 //   MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE  optional: where they are fetched from, this build's
 //                                      release by default
+// and leaves BENCH_PROFILE unset: it would put the records in a subdirectory
+// of MIDNIGHT_ACCOUNT_STATE_DIR, under stores of another name (src/profile.ts).
 // and runs with the working directory where the private-state stores should
 // live (they are LevelDB directories under it).
 
@@ -22,6 +24,7 @@ import type { Arm } from '@kuiralabs/midnight-account';
 import { type Out, runOwner } from './cli/owner.ts';
 import { completeDeploy } from './scripts/completeDeploy.ts';
 import { DEPLOY_TTL_MS, bootDeviceOf, deployAccount } from './scripts/deploy.ts';
+import { artefactFailureIn } from './src/artefacts.ts';
 import { connectOver } from './src/connect.ts';
 import { depositShielded } from './src/deposit.ts';
 import { OWNER_PATHS, stateFile } from './src/profile.ts';
@@ -30,6 +33,16 @@ import { OWNER_RECORD, openSessionOver, readOwner } from './src/session.ts';
 
 // Bumped when what this module offers or expects changes in a way a caller must know.
 export const DRIVER_VERSION = 4;
+
+// Runs `run`, throwing what failed when a proving artefact could not be
+// fetched, rather than what midnight-js makes of it (src/artefacts.ts).
+const reportingArtefactFailure = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    throw artefactFailureIn(error);
+  }
+};
 
 // A margin over the deploy transaction's validity before a deploy that has
 // not landed is taken as one that never will.
@@ -76,7 +89,9 @@ export type DeployOutcome = {
 // one already complete is only activated if it was not, and the record of a
 // deploy that never reached the chain is moved aside (never deleted) once it
 // no longer can.
-export const deployOver = async (wallet: FeeWallet, deviceSk?: string): Promise<DeployOutcome> => {
+export const deployOver = (wallet: FeeWallet, deviceSk?: string): Promise<DeployOutcome> => reportingArtefactFailure(() => deploy(wallet, deviceSk));
+
+const deploy = async (wallet: FeeWallet, deviceSk?: string): Promise<DeployOutcome> => {
   // Whether the deploy transaction was ever handed to the wallet to submit:
   // when it was not, a failed deploy left nothing that can land.
   let wasSubmitted = false;
@@ -143,7 +158,9 @@ export type DepositOutcome = {
 // Deposits `value` of shielded Night into the account on record, taken from
 // `wallet`'s shielded coins along with the fee. Anyone may deposit, so this
 // signs nothing with the owner's key.
-export const depositOver = async (wallet: FeeWallet, value: bigint): Promise<DepositOutcome> => {
+export const depositOver = (wallet: FeeWallet, value: bigint): Promise<DepositOutcome> => reportingArtefactFailure(() => deposit(wallet, value));
+
+const deposit = async (wallet: FeeWallet, value: bigint): Promise<DepositOutcome> => {
   const { contractAddress } = readOwner();
   const connection = await connectOver(contractAddress, wallet, OWNER_PATHS, async () => {});
   const { result } = await depositShielded(connection, value);

@@ -12,15 +12,15 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { ZKConfigRegistry, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from '../src/account.ts';
-import { ACCOUNT_BUILD_ID, BUILD_RELEASE, artefactCache } from '../src/artefacts.ts';
+import { ACCOUNT_BUILD_ID, ArtefactFetchError, BUILD_RELEASE, artefactCache, artefactFailureIn } from '../src/artefacts.ts';
 
 const PROFILE = fileURLToPath(new URL('../src/profile.ts', import.meta.url));
 // The smallest circuit: the permissionless shielded deposit, 11 MB of keys.
@@ -39,6 +39,8 @@ after(() => {
 
 // A source with nothing in it: a cache that succeeds with it fetched nothing.
 const nowhere = (): string => temporaryDirectory('chain-nowhere-');
+// Where a cache's progress goes when a test does not read it.
+const quietly = { say: (): void => {} };
 
 const sameAsBuild = (directory: string, files: readonly string[] = FILES): boolean =>
   files.every((file) => readFileSync(join(directory, file)).equals(readFileSync(join(ACCOUNT_BUILD, file))));
@@ -79,24 +81,24 @@ const plainly: Handler = (_, response, file) => {
 describe('the artefact cache', () => {
   it("keeps each build's files in a directory of its own, named by the build", () => {
     const root = temporaryDirectory('chain-cache-');
-    const cache = artefactCache(root, { source: nowhere() });
+    const cache = artefactCache(root, { ...quietly, source: nowhere() });
     assert.equal(cache.directory, join(root, ACCOUNT_BUILD_ID));
     assert.ok(readFileSync(join(cache.directory, 'compiler', 'contract-manifest.json')).equals(readFileSync(join(ACCOUNT_BUILD, 'compiler', 'contract-manifest.json'))));
   });
 
   it('fetches a circuit from a local build once, then reads it from the cache', async () => {
     const root = temporaryDirectory('chain-cache-');
-    const cache = artefactCache(root, { source: ACCOUNT_BUILD });
+    const cache = artefactCache(root, { ...quietly, source: ACCOUNT_BUILD });
     await cache.ensure([CIRCUIT]);
     assert.ok(sameAsBuild(cache.directory));
     const fetchedAt = statSync(join(cache.directory, FILES[0] ?? '')).mtimeMs;
-    await artefactCache(root, { source: nowhere() }).ensure([CIRCUIT]);
+    await artefactCache(root, { ...quietly, source: nowhere() }).ensure([CIRCUIT]);
     assert.equal(statSync(join(cache.directory, FILES[0] ?? '')).mtimeMs, fetchedAt);
   });
 
   it('fetches over HTTP, each file under its own name as a release holds it', async () => {
     await serving(plainly, async (base) => {
-      const cache = artefactCache(temporaryDirectory('chain-cache-'), { source: base });
+      const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: base });
       await cache.ensure([CIRCUIT]);
       assert.ok(sameAsBuild(cache.directory));
     });
@@ -112,7 +114,7 @@ describe('the artefact cache', () => {
       plainly(request, response, file);
     };
     await serving(signed, async (base) => {
-      const cache = artefactCache(temporaryDirectory('chain-cache-'), { source: `${base}?signature=granted` });
+      const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: `${base}?signature=granted` });
       await cache.ensure([CIRCUIT]);
       assert.ok(sameAsBuild(cache.directory));
     });
@@ -125,9 +127,9 @@ describe('the artefact cache', () => {
     };
     const root = temporaryDirectory('chain-cache-');
     await serving(padded, async (base) => {
-      await assert.rejects(artefactCache(root, { source: base }).ensure([CIRCUIT]), /more than the manifest's \d+ bytes/);
+      await assert.rejects(artefactCache(root, { ...quietly, source: base }).ensure([CIRCUIT]), /more than the manifest's \d+ bytes/);
     });
-    await assert.rejects(artefactCache(root, { source: nowhere() }).ensure([CIRCUIT]), /not found/);
+    await assert.rejects(artefactCache(root, { ...quietly, source: nowhere() }).ensure([CIRCUIT]), /not found/);
   });
 
   it('gives up on a server that stops sending, and keeps nothing', async () => {
@@ -141,9 +143,9 @@ describe('the artefact cache', () => {
     };
     const root = temporaryDirectory('chain-cache-');
     await serving(stalling, async (base) => {
-      await assert.rejects(artefactCache(root, { source: base, stallMs: 200 }).ensure([CIRCUIT]), /no data for 0.2 s/);
+      await assert.rejects(artefactCache(root, { ...quietly, source: base, stallMs: 200 }).ensure([CIRCUIT]), /no data for 0.2 s/);
     });
-    await assert.rejects(artefactCache(root, { source: nowhere() }).ensure([CIRCUIT]), /not found/);
+    await assert.rejects(artefactCache(root, { ...quietly, source: nowhere() }).ensure([CIRCUIT]), /not found/);
   });
 
   it("refuses a file that is not this build's, and keeps nothing", async () => {
@@ -156,8 +158,8 @@ describe('the artefact cache', () => {
     prover[prover.length - 1] = (prover[prover.length - 1] ?? 0) ^ 1;
     writeFileSync(join(source, FILES[0] ?? ''), prover);
     const root = temporaryDirectory('chain-cache-');
-    await assert.rejects(artefactCache(root, { source }).ensure([CIRCUIT]), /not this build's file: refused/);
-    await assert.rejects(artefactCache(root, { source: nowhere() }).ensure([CIRCUIT]), /not found/);
+    await assert.rejects(artefactCache(root, { ...quietly, source }).ensure([CIRCUIT]), /its SHA-256 is not the manifest's: not this build's file, refused\. Fetch from a source that holds this build\.$/);
+    await assert.rejects(artefactCache(root, { ...quietly, source: nowhere() }).ensure([CIRCUIT]), /not found/);
   });
 
   it("refuses a cache that holds another build's manifest", () => {
@@ -165,25 +167,76 @@ describe('the artefact cache', () => {
     const compiler = join(root, ACCOUNT_BUILD_ID, 'compiler');
     mkdirSync(compiler, { recursive: true });
     writeFileSync(join(compiler, 'contract-manifest.json'), '{}');
-    assert.throws(() => artefactCache(root, { source: nowhere() }), /is another build's/);
+    assert.throws(() => artefactCache(root, { ...quietly, source: nowhere() }), (error: unknown) => error instanceof Error && error.message.endsWith(`is another build's, in the cache named for this build: remove ${join(root, ACCOUNT_BUILD_ID)} and run again`));
   });
 
   it('refuses a relative source and a relative cache', () => {
-    assert.throws(() => artefactCache(temporaryDirectory('chain-cache-'), { source: 'managed/Account' }), /an http\(s\) URL or an absolute directory/);
-    assert.throws(() => artefactCache('cache', { source: nowhere() }), /must be an absolute path/);
+    assert.throws(() => artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: 'managed/Account' }), /an http\(s\) URL or an absolute directory/);
+    assert.throws(() => artefactCache('cache', { ...quietly, source: nowhere() }), /must be an absolute path/);
   });
 
-  it('removes the temporary file a killed fetch left, and no other', async () => {
+  it('removes the temporary files a killed fetch left, by their age whoever wrote them, and no live one', () => {
     const root = temporaryDirectory('chain-cache-');
-    const { directory } = artefactCache(root, { source: ACCOUNT_BUILD });
+    const { directory } = artefactCache(root, { ...quietly, source: ACCOUNT_BUILD });
     mkdirSync(join(directory, 'keys'), { recursive: true });
-    const exited = await promisify(execFile)(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' });
-    const abandoned = join(directory, 'keys', `${CIRCUIT}.prover.${exited.stdout.trim()}.0123456789ab.tmp`);
-    const ours = join(directory, 'keys', `${CIRCUIT}.prover.${process.pid}.0123456789ab.tmp`);
-    for (const path of [abandoned, ours]) writeFileSync(path, 'partial');
-    artefactCache(root, { source: nowhere() });
-    assert.equal(existsSync(abandoned), false);
-    assert.equal(existsSync(ours), true);
+    // This process's own id among them: a process id can be another's again, or another host's.
+    const abandoned = [join(directory, 'keys', `${CIRCUIT}.prover.${process.pid}.0123456789ab.tmp`), join(directory, 'compiler', 'contract-manifest.json.1.0123456789ab.tmp')];
+    const live = join(directory, 'keys', `${CIRCUIT}.verifier.1.ba9876543210.tmp`);
+    const anHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    for (const path of abandoned) {
+      writeFileSync(path, 'partial');
+      utimesSync(path, anHourAgo, anHourAgo);
+    }
+    writeFileSync(live, 'partial');
+    artefactCache(root, { ...quietly, source: nowhere() });
+    for (const path of abandoned) assert.equal(existsSync(path), false, path);
+    assert.equal(existsSync(live), true);
+  });
+
+  it('says a refused connection with its reason, and that a rerun retries', async () => {
+    // A port nothing listens on: one just given up.
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const address = closed.address();
+    assert.ok(address !== null && typeof address === 'object');
+    await new Promise((resolve) => closed.close(resolve));
+    const base = `http://127.0.0.1:${address.port}/`;
+    const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: base });
+    await assert.rejects(cache.ensure([CIRCUIT]), (error: unknown) => {
+      assert.ok(error instanceof ArtefactFetchError);
+      assert.equal(error.message, `could not fetch the proving artefact keys/${CIRCUIT}.prover from ${base}${CIRCUIT}.prover: fetch failed (ECONNREFUSED). Run the command again to retry; what was fetched before is kept.`);
+      return true;
+    });
+  });
+
+  it('says a download cut short as one, and keeps nothing', async () => {
+    const halved: Handler = (_, response, file) => {
+      if (file === undefined) {
+        response.statusCode = 404;
+        response.end();
+        return;
+      }
+      response.end(file.subarray(0, Math.floor(file.length / 2)));
+    };
+    const root = temporaryDirectory('chain-cache-');
+    await serving(halved, async (base) => {
+      await assert.rejects(artefactCache(root, { ...quietly, source: base }).ensure([CIRCUIT]), /got \d+ of the manifest's \d+ bytes/);
+    });
+    await assert.rejects(artefactCache(root, { ...quietly, source: nowhere() }).ensure([CIRCUIT]), /not found/);
+  });
+
+  it('says what it fetches when the file is large, and when it is in', async () => {
+    const said: string[] = [];
+    await artefactCache(temporaryDirectory('chain-cache-'), { source: ACCOUNT_BUILD, say: (line) => said.push(line) }).ensure([CIRCUIT]);
+    assert.equal(said.length, 2, said.join('\n'));
+    assert.equal(said[0], `  fetching keys/${CIRCUIT}.prover (11 MB), once, from ${ACCOUNT_BUILD}`);
+    assert.match(said[1] ?? '', new RegExp(`^  fetched keys/${CIRCUIT}\\.prover in \\d+\\.\\d s$`));
+  });
+
+  it('is filled by two caches at once, each keeping the same files', async () => {
+    const root = temporaryDirectory('chain-cache-');
+    await Promise.all([artefactCache(root, { ...quietly, source: ACCOUNT_BUILD }).ensure([CIRCUIT]), artefactCache(root, { ...quietly, source: ACCOUNT_BUILD }).ensure([CIRCUIT])]);
+    assert.ok(sameAsBuild(join(root, ACCOUNT_BUILD_ID)));
   });
 
   it("fetches from this build's release when no source is named", () => {
@@ -193,9 +246,34 @@ describe('the artefact cache', () => {
 });
 
 describe("midnight-js's provider over the cache", () => {
+  it("lets a failed fetch be told as what happened, not as midnight-js's missing or stale artefacts", async () => {
+    await serving(plainly, async (base) => {
+      const registry = new ZKConfigRegistry([artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: new URL('nothing-here/', base).href }).provider<string>()]);
+      const verifierKeyHash = hashVerifierKey(readFileSync(join(ACCOUNT_BUILD, 'keys', `${CIRCUIT}.verifier`)));
+      const failure = await registry.get({ contractAddress: 'ab'.repeat(32), circuitId: CIRCUIT, verifierKeyHash } as Parameters<typeof registry.get>[0]).then(
+        () => assert.fail('the registry found a key the cache could not fetch'),
+        (error: unknown) => error,
+      );
+      assert.match(failure instanceof Error ? failure.message : '', /missing or stale/);
+      const reported = artefactFailureIn(failure);
+      assert.ok(reported instanceof ArtefactFetchError);
+      assert.match(reported.message, /keys\/deposit_shielded\.verifier from .*: the server answered HTTP 404/);
+      const other = new Error('another failure');
+      assert.equal(artefactFailureIn(other), other);
+    });
+  });
+
+  it("refuses a cache whose manifest was changed after it was placed, reading it against this package's", async () => {
+    const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: ACCOUNT_BUILD });
+    await cache.ensure([CIRCUIT]);
+    const manifest = join(cache.directory, 'compiler', 'contract-manifest.json');
+    writeFileSync(manifest, `${readFileSync(manifest, 'utf8')}\n`);
+    await assert.rejects(cache.provider<string>().getProverKey(CIRCUIT));
+  });
+
   it('fetches only the file a read asks for, once however many ask at once', async () => {
     await serving(plainly, async (base, asked) => {
-      const cache = artefactCache(temporaryDirectory('chain-cache-'), { source: base });
+      const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: base });
       const provider = cache.provider<string>();
       const [first, second] = await Promise.all([provider.getVerifierKey(CIRCUIT), provider.getVerifierKey(CIRCUIT)]);
       assert.deepEqual(asked, [`${CIRCUIT}.verifier`]);
@@ -206,7 +284,7 @@ describe("midnight-js's provider over the cache", () => {
   });
 
   it('serves the prover key and ZKIR it fetched, as compactc built them', async () => {
-    const cache = artefactCache(temporaryDirectory('chain-cache-'), { source: ACCOUNT_BUILD });
+    const cache = artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: ACCOUNT_BUILD });
     const provider = cache.provider<string>();
     assert.ok(Buffer.from(await provider.getProverKey(CIRCUIT)).equals(readFileSync(join(ACCOUNT_BUILD, 'keys', `${CIRCUIT}.prover`))));
     assert.ok(Buffer.from(await provider.getZKIR(CIRCUIT)).equals(readFileSync(join(ACCOUNT_BUILD, 'zkir', `${CIRCUIT}.bzkir`))));
