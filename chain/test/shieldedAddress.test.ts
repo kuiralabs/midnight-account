@@ -21,11 +21,22 @@ describe('a shielded address', () => {
     assert.equal(parsed.encryptionPublicKey, merchant.encryptionPublicKey);
   });
 
+  it("is read though it is longer than bech32m's default limit of 90 characters, whichever @scure/base an application installs", () => {
+    const address = written(NETWORK_ID);
+    assert.ok(address.length > 90);
+    assert.equal(hexOf(parseShieldedAddress(address, NETWORK_ID).coinPublicKey), hexOf(merchant.coinPublicKey));
+  });
+
+  it('is read on mainnet, which names no network in its prefix', () => {
+    assert.equal(parseShieldedAddress(written('mainnet'), 'mainnet').encryptionPublicKey, merchant.encryptionPublicKey);
+  });
+
   it('is refused for another network', () => {
     assert.throws(() => parseShieldedAddress(written('preprod'), NETWORK_ID));
   });
 
   it('is refused when it is not one', () => {
     assert.throws(() => parseShieldedAddress('mn_addr_undeployed1qqqqqqqq', NETWORK_ID));
+    assert.throws(() => parseShieldedAddress('nowhere', NETWORK_ID));
   });
 });
