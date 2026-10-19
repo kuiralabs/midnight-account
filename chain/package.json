@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
-  "version": "0.3.0",
+  "version": "0.2.2",
   "type": "module",
   "description": "The account contract's SDK on ledger 9, over midnight-js 5: a context and ports the application gives, a wallet-free reader, the owner's and the agent's sessions, composed contract payments, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",
@@ -63,7 +63,7 @@
     "prepack": "npm run clean && npm run build"
   },
   "dependencies": {
-    "@kuiralabs/midnight-account": "0.1.1",
+    "@kuiralabs/midnight-account": "0.1.0",
     "@midnight-ntwrk/compact-runtime": "0.20.0",
     "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.1",
     "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.1",

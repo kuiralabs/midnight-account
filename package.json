@@ -1,5 +1,5 @@
 {
-  "name": "midnight-account",
+  "name": "midnight-bench",
   "private": true,
   "description": "The account contract's library (account/) and its ledger-9 package (chain/), as npm workspaces.",
   "workspaces": [
