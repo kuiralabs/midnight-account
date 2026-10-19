@@ -216,17 +216,19 @@ const openRoster = (session: Session) => {
   // nothing on chain from it (no record, or only an older tombstone) waits
   // until its call can no longer land, then is abandoned. One recorded before
   // start times were kept starts its clock now, later than its call was built.
-  const settleInterruptedIssues = async (state: Ledger): Promise<void> => {
+  // The responses sealed for issues that had landed, by grant id.
+  const settleInterruptedIssues = async (state: Ledger): Promise<ReadonlyMap<string, IssuedResponse>> => {
+    const sealed = new Map<string, IssuedResponse>();
     const issuing = file.entries.filter((candidate) => candidate.status === 'issuing');
-    if (issuing.length === 0) return;
+    if (issuing.length === 0) return sealed;
     const now = Math.floor((await accountReader(session.context.network, session.address).readBlockTime()).getTime() / 1000);
     for (const entry of issuing) {
       const live = liveRecord(state, entry.grantId, clock());
       const record = recordOf(state, entry.grantId);
       const landed = record !== undefined && (entry.issuingFromNonce === undefined || record.issued_at >= BigInt(entry.issuingFromNonce));
       if (live !== undefined) {
-        await sealTo(entry, live);
-        update(entry.grantId, (sealed) => ({ ...sealed, status: 'issued' }));
+        sealed.set(entry.grantId, await sealTo(entry, live));
+        update(entry.grantId, (issued) => ({ ...issued, status: 'issued' }));
         progress({ kind: 'interrupted-issue', slot: entry.slot, outcome: 'sealed' });
       } else if (landed) {
         update(entry.grantId, (lapsed) => ({ ...lapsed, status: 'issued' }));
@@ -238,11 +240,13 @@ const openRoster = (session: Session) => {
         progress({ kind: 'interrupted-issue', slot: entry.slot, outcome: 'abandoned' });
       }
     }
+    return sealed;
   };
 
-  const finishInterrupted = async (): Promise<void> => {
+  // Returns the responses it sealed for issues that had landed, by grant id.
+  const finishInterrupted = async (): Promise<ReadonlyMap<string, IssuedResponse>> => {
     let state = await session.readLedger();
-    await settleInterruptedIssues(state);
+    const sealed = await settleInterruptedIssues(state);
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
       if (recordOf(state, entry.grantId)?.active !== true) continue;
       oweRotation('rotate after a retried revocation');
@@ -252,6 +256,7 @@ const openRoster = (session: Session) => {
     if (file.entries.some((entry) => entry.status === 'revoking') && file.rotationOwed === undefined) oweRotation('rotation owed by an interrupted revocation');
     await settleOwedRotation();
     await resealMarked();
+    return sealed;
   };
 
   return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
@@ -287,11 +292,17 @@ export type Revocation = { readonly revoked: readonly Bytes32[]; readonly alread
 // Finishes what an interrupted run left, on its own: used before a step whose
 // outcome must not be confounded by a rotation, such as a payment proved
 // before an interrupted revocation and submitted after it.
-export const finishInterrupted = async (session: Session): Promise<void> => openRoster(session).finishInterrupted();
+export const finishInterrupted = async (session: Session): Promise<void> => {
+  await openRoster(session).finishInterrupted();
+};
 
-export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<IssuedResponse> => {
+// An issued grant: its response, the scope on chain, and whether it was
+// issued by an earlier run that was interrupted after its issue landed, in
+// which case the scope is that run's, not the terms asked for now.
+export type IssuedGrant = IssuedResponse & { readonly scope: GrantScope; readonly resumed: boolean };
+
+export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<IssuedGrant> => {
   const roster = openRoster(session);
-  await roster.finishInterrupted();
 
   if (request.account !== session.address) throw new Error('the request names another account');
   if (!terms.read) throw new Error('a read grant must carry read');
@@ -303,6 +314,13 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   const ruleProblem = issueRuleRefusal(scope);
   if (ruleProblem !== undefined) throw new Error(`invalid_request: ${ruleProblem}`);
   const grantId = hexOf(grantIdFor(session.self, request.granteeKey, request.clientId, request.slot));
+
+  // An earlier run issued this grant and was interrupted before sealing its
+  // view: finishing that run seals it, and the grant is issued. Rotating and
+  // issuing again would blind that view and be refused (grant already active).
+  const resumed = (await roster.finishInterrupted()).get(grantId);
+  const resumedEntry = roster.entries().find((listed) => listed.grantId === grantId);
+  if (resumed !== undefined && resumedEntry?.scope !== undefined) return { ...resumed, scope: scopeFromJson(resumedEntry.scope), resumed: true };
 
   await roster.rotateAndReseal('rotate before share', grantId);
 
@@ -325,7 +343,7 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   if (record === undefined) throw new Error('the issued grant is not live on chain');
   const response = await roster.sealTo(entry, record);
   roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued' }));
-  return response;
+  return { ...response, scope, resumed: false };
 };
 
 // Section 7.1, then section 8 item 6, for one grant or several: every grant

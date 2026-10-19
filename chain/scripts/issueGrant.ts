@@ -22,7 +22,7 @@ try {
   const terms = termsFor(request, { ...DEFAULT_LIMITS, expiresInSeconds }, session.context.clock());
   const response = await issueReadGrant(session, request, terms, new Uint8Array(randomBytes(32)));
   const record = (await session.readLedger()).grants.lookup(response.grantId);
-  console.log(`grant ${hexOf(response.grantId)} at slot ${response.slot}: active ${record.active}, issued_at ${record.issued_at}, expires_at ${record.scope.expires_at} (${new Date(Number(terms.expiresAt) * 1000).toISOString()})`);
+  console.log(`grant ${hexOf(response.grantId)} at slot ${response.slot}: active ${record.active}, issued_at ${record.issued_at}, expires_at ${record.scope.expires_at} (${new Date(Number(response.scope.expiresAt) * 1000).toISOString()})${response.resumed ? ', issued by an earlier run that was interrupted' : ''}`);
 } finally {
   await session.close();
 }

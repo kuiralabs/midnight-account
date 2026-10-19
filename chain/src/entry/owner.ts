@@ -18,6 +18,7 @@ export { type ResponseCourier, type Session, type SessionOptions, openSessionOve
 export { type OwnerView, readOwnerView } from '../ownerView.ts';
 export {
   type GrantLimits,
+  type IssuedGrant,
   type Revocation,
   type RevocationTarget,
   type ScopeTerms,
