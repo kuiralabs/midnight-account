@@ -2,16 +2,52 @@
   "name": "@kuiralabs/midnight-account-chain",
   "version": "0.2.2",
   "type": "module",
-  "description": "The account contract on a local ledger-9 network, over midnight-js 5: a wallet-free reader, connections, composed contract payments, devices and grantees, the grant mailbox and verifier-key maintenance.",
+  "description": "The account contract's SDK on ledger 9, over midnight-js 5: a context and ports the application gives, a wallet-free reader, the owner's and the agent's sessions, composed contract payments, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",
   "exports": {
-    "./driver": {
-      "types": "./dist/driver.d.ts",
-      "default": "./dist/driver.js"
+    "./addresses": {
+      "types": "./dist/src/entry/addresses.d.ts",
+      "default": "./dist/src/entry/addresses.js"
     },
-    "./*": {
-      "types": "./dist/src/*.d.ts",
-      "default": "./dist/src/*.js"
+    "./agent": {
+      "types": "./dist/src/entry/agent.d.ts",
+      "default": "./dist/src/entry/agent.js"
+    },
+    "./artefacts": {
+      "types": "./dist/src/entry/artefacts.d.ts",
+      "default": "./dist/src/entry/artefacts.js"
+    },
+    "./connector": {
+      "types": "./dist/src/entry/connector.d.ts",
+      "default": "./dist/src/entry/connector.js"
+    },
+    "./context": {
+      "types": "./dist/src/entry/context.d.ts",
+      "default": "./dist/src/entry/context.js"
+    },
+    "./contract": {
+      "types": "./dist/src/entry/contract.d.ts",
+      "default": "./dist/src/entry/contract.js"
+    },
+    "./deposit": {
+      "types": "./dist/src/entry/deposit.d.ts",
+      "default": "./dist/src/entry/deposit.js"
+    },
+    "./errors": {
+      "types": "./dist/src/entry/errors.d.ts",
+      "default": "./dist/src/entry/errors.js"
+    },
+    "./owner": {
+      "types": "./dist/src/entry/owner.d.ts",
+      "default": "./dist/src/entry/owner.js"
+    },
+    "./reader": {
+      "types": "./dist/src/entry/reader.d.ts",
+      "default": "./dist/src/entry/reader.js"
+    },
+    "./testing": {
+      "types": "./dist/src/entry/testing.d.ts",
+      "default": "./dist/src/entry/testing.js"
     }
   },
   "files": [

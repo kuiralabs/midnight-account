@@ -1,9 +1,8 @@
 {
-  // The chain package as published: the modules a client builds on, and the
-  // driver (driver.ts), through which another wallet's tools run the owner's
-  // side with a wallet of their own, as JavaScript and declarations. The
-  // modules the driver imports (the owner session, the roster, the profiles,
-  // the deploy) are built with it.
+  // The chain package as published: the SDK's entry points (src/entry/) and
+  // the modules they reach, as JavaScript and declarations. Nothing of the
+  // repository's application side (app/, cli/, scripts/, driver.ts) is built
+  // or published: those run from a checkout, as any application would.
   //
   // A build overwrites dist/ in place, never empties it first, so a process
   // running from it meanwhile keeps working; packing starts from a clean one.
@@ -22,22 +21,16 @@
   },
   "include": [],
   "files": [
-    "driver.ts",
-    "src/account.ts",
-    "src/agent.ts",
-    "src/artefacts.ts",
-    "src/coins.ts",
-    "src/compose.ts",
-    "src/connect.ts",
-    "src/deposit.ts",
-    "src/device.ts",
-    "src/feeWallet.ts",
-    "src/grantee.ts",
-    "src/indexer.ts",
-    "src/localnet.ts",
-    "src/mailbox.ts",
-    "src/maintenance.ts",
-    "src/providers.ts",
-    "src/reader.ts"
+    "src/entry/addresses.ts",
+    "src/entry/agent.ts",
+    "src/entry/artefacts.ts",
+    "src/entry/connector.ts",
+    "src/entry/context.ts",
+    "src/entry/contract.ts",
+    "src/entry/deposit.ts",
+    "src/entry/errors.ts",
+    "src/entry/owner.ts",
+    "src/entry/reader.ts",
+    "src/entry/testing.ts"
   ]
 }
