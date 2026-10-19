@@ -48,13 +48,14 @@ echo "APP__INFRA__SECRET=$(openssl rand -hex 32)" > .env
 docker compose up -d
 ```
 
-Compile with keys, then deploy:
+Compile with keys:
 
 ```
 npm install                        # after npm install in the repository root, which builds the library
 npm run compile                    # 30 circuits, about 4 GB of proving keys
-node scripts/deploy.ts
 ```
+
+The account's life on that network (deploys, grants, payments, the runs quoted below) is driven by the SDK's applications: midnight-bench's scripts and owner command line ([kuiralabs/midnight-bench](https://github.com/kuiralabs/midnight-bench)), `mn grant` and midnight-mandate.
 
 ## Deploying
 
@@ -86,61 +87,23 @@ The last update also retires the maintenance authority (the grants draft,
 section 6.7): it replaces the authority with an empty committee at threshold
 1, which can sign nothing. After it, no one can change the contract's rules.
 
-`scripts/completeDeploy.ts` resumes an interrupted deploy. It inserts only
+`completeDeploy` resumes an interrupted deploy. It inserts only
 the entry points that are still blank, and leaves a finished account as it
 is.
 
-The owner's key material is written to `.state/`, which git ignores:
-- the JubJub device key
-- the boot salt
-- the X25519 account encryption key
-
-The maintenance authority's key is written to the level private-state store in
-`midnight-level-db/`.
+The owner's key material is written, before the deploy is submitted, to the
+stores the application gives (`src/ownerStore.ts`): the device key through its
+device keys, the boot salt and the X25519 account encryption key through its
+owner store. The maintenance authority's key is written to the private-state
+store at the location the application names.
 
 ## The account on chain
-
-After the deploy, these scripts run the account's life as its parties see
-it. Each one proves on the local proof server and submits to the node:
-
-| Script | Who | What |
-|---|---|---|
-| `scripts/deploy.ts [v1 \| k1]` | owner | deploys an account born on a JubJub or a secp256k1 device key, in waves, and retires the authority |
-| `scripts/activate.ts` | owner | activates the boot device, on either arm |
-| `scripts/owner.ts` | owner | activates the boot device; the unshielded deposit it then tries is refused (below) |
-| `scripts/depositShielded.ts` | anyone | `deposit_shielded`, with the InboxEntry sealed to `enc_key` read from chain |
-| `scripts/discoverCoins.ts` | owner | the inbox walk (MIP-0012 section 6.5) |
-| `scripts/ownerShielded.ts` | owner | a shielded withdrawal to the genesis wallet, then the change backfilled by `append_inbox` |
-| `scripts/ownerPayContract.ts <payee>` | owner | pays another contract, composed with the payee's claim |
-| `scripts/agentRequest.ts <account> [slot] [v1 \| k1] [payee contract]` | agent | a grant request: grantee key, X25519 read key, origin, slot, payee |
-| `scripts/issueGrant.ts [seconds]` | owner | rotate before share, re-seal to the other live read grants, `issue_grant`, the sealed view |
-| `scripts/agentSpend.ts [slot]` | agent | pays the merchant under the grant from its own wallet; an over-cap payment is refused |
-| `scripts/agentPayContract.ts <slot> <payee>` | agent | pays a contract under a grant pinned to it, composed with the payee's claim |
-| `scripts/admissionExpiry.ts <slot> [hold]` | agent | proves while live, holds, submits: refused after `expires_at`, included before it |
-| `scripts/inFlight.ts <slot> <deposit \| revoke>` | agent | proves, then a deposit or a revocation lands, then submits: refused |
-| `scripts/revokeGrant.ts <slot>` | owner | `revoke_grant`, then the rotation and re-seals section 8 item 6 asks |
-| `scripts/revokeAllGrants.ts` | owner | `revoke_all_grants`, then the rotation |
-| `scripts/agentStatus.ts [slot] [--mailbox-only]` | agent | what the agent sees of its grant, and where it learned it |
-| `cli/owner.ts <command>` | owner | the owner's command line: `status`, `grants`, `issue <link> [--yes]`, `revoke <id \| slot>`, `revoke-all`, `revoke-exhausted [<id>...] [--yes]`, each with `--json` |
-
-Each account is a profile (`app/profile.ts`). The first account's records
-are in `.state/`. Another account is deployed and driven under its own
-`BENCH_PROFILE`, with records in `.state/<profile>/`. For example, a
-k1-born account:
-
-```
-BENCH_PROFILE=k1 node scripts/deploy.ts k1
-BENCH_PROFILE=k1 node scripts/activate.ts
-```
 
 The owner's gated calls go through one API that picks the circuit of the
 device's arm, `_with_jubjub` or `_with_k256` (`src/ownerCalls.ts`). The
 agent's grant spends do the same by the grantee key's arm.
 
-Four wallets take part: the owner pays from genesis seed `…01`, the agent
-from `…02`, and the merchant is `…03`'s shielded address.
-
-The owner's code also runs over a wallet it did not build. Anything that offers midnight-js's wallet and submit providers (`FeeWallet` in `src/providers.ts`; a wallet behind a DApp connector, say) can pay. An application of its own uses the SDK's entry points with a context and ports of its own. Until it does, another wallet's tools import one module of this repository's application side, `driver.ts`: `deployOver` deploys the account on the k1 arm and activates its boot device, on a device key the caller may bring, and is safe to run again (it completes a deploy that stopped part way, and moves aside the record of one that never reached the chain); `runOwnerOver` runs one of the owner's commands and hands back the result. The caller names its endpoints as URLs (`MIDNIGHT_ACCOUNT_NODE_URL`, `MIDNIGHT_ACCOUNT_INDEXER_URL`, `MIDNIGHT_ACCOUNT_PROOF_SERVER_URL`) and keeps its accounts' records outside the repo by naming a directory in `MIDNIGHT_ACCOUNT_STATE_DIR`; profiles live under it as they do under `.state/`.
+The owner's code runs over any wallet. Anything that offers midnight-js's wallet and submit providers (`FeeWallet` in `src/providers.ts`; a wallet behind a DApp connector, say) can pay. An application uses the SDK's entry points with a context and ports of its own (`../docs/sdk-surface.md`).
 
 Nothing is kept that the chain can give back:
 - The owner's device use counter is recovered from the `devices` set.
@@ -241,14 +204,14 @@ agent's read key (`../src/grants/mailbox.ts`, `src/mailbox.ts`):
   `enc_key`.
 - **Re-seals.** After a rotation they arrive the same way, so the agent
   picks up the new secret by reading the chain again.
-- **Fallback.** The owner also writes the same sealed message as a response
-  file, and `cli/owner.ts issue` prints it as a link for a QR code. Nothing
+- **Fallback.** The owner also hands the same sealed message to its courier,
+  and an issue returns it as a link for a QR code. Nothing
   in it is in clear, and the agent verifies it exactly as a mailbox message.
   `--mailbox-only` ignores it.
 - **Grant requests** travel as a link: 276 characters with a 16-byte
   `client_id`, up to about 600 with the longest the form admits
-  (`midnight-mandate:grant-request?r=…`), which `scripts/agentRequest.ts`
-  prints and `cli/owner.ts issue` takes.
+  (`midnight-mandate:grant-request?r=…`), which an agent shows and an owner's
+  issue takes.
 
 On chain:
 - **Learned from chain alone.** An agent ignoring every file learned a new
@@ -280,14 +243,14 @@ Every one of these was run against the node:
 
 ### Findings
 
-The findings written up for their teams are in `../docs/findings/`.
+The findings written up for their teams are in midnight-bench's `docs/findings/`.
 
 - **An unshielded deposit is refused by the fee computation.**
   `deposit_unshielded` fails with custom error 231,
   `FeeCalculationError::OutsideTimeToDismiss`. Under the on-chain ledger
   parameters (read from the indexer's `block.ledgerParameters`), validation
   plus guaranteed cost comes out 21 µs over the time-to-dismiss bound.
-  `scripts/diagnoseDeposit.ts` reproduces it. The shielded path runs instead.
+  midnight-bench's `scripts/diagnoseDeposit.ts` reproduces it. The shielded path runs instead.
 - **The change coin is predictable, as the draft says.** A grantee seals the
   change entry, which the challenge covers, before the proof exists. The
   draft's section 6.5 gives the change nonce as Compact's stdlib evolution of

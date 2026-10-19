@@ -12,15 +12,18 @@ import { hexOf, k1PublicKey, k1SecretKey, v1PublicKey, v1SecretKey } from '@kuir
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
 import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
-import { LOCALNET } from '../app/localnet.ts';
 import { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { AccountOnRecordError, deployAccount } from '../src/deploy.ts';
 import { JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../src/device.ts';
 import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
+import { networkOf } from '../src/context.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { openSessionOver } from '../src/session.ts';
-import { TEST_STORE_PASSWORD, testContext } from './support.ts';
+import { TEST_ENDPOINTS, TEST_STORE_PASSWORD, testContext } from './support.ts';
+
+// The test network as testkit-js's providers take it (its EnvironmentConfiguration).
+const TESTKIT_NETWORK = { ...networkOf(TEST_ENDPOINTS), walletNetworkId: TEST_ENDPOINTS.networkId, faucet: undefined };
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
@@ -81,7 +84,7 @@ describe('a store written before accountProviders built its own providers', () =
   it('is read back: the private state and the maintenance authority\'s signing key', async () => {
     const wallet = feeWallet('33'.repeat(32));
     const location = { database, store: 'written-by-testkit', password: () => TESTKIT_STORE_PASSWORD };
-    const before = initializeMidnightProviders(wallet as unknown as MidnightWalletProvider, LOCALNET, {
+    const before = initializeMidnightProviders(wallet as unknown as MidnightWalletProvider, TESTKIT_NETWORK, {
       privateStateStoreName: location.store,
       zkConfigPath: ACCOUNT_BUILD,
     }).privateStateProvider;

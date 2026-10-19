@@ -2,9 +2,8 @@
 // at a time from a source, keeping a file only when it matches this package's
 // manifest; a tampered or oversized file, a stalled server, a source of the
 // wrong shape and another build's cache are refused, and what a killed fetch
-// left is cleaned up. The profile module chooses between that cache and the
-// repository's own build when it loads, so those cases run in a process of
-// their own.
+// left is cleaned up. The SDK reads no environment for them: an application
+// names its artefacts in its context.
 //
 // The source is this repository's own build, as compactc laid it out, or over
 // HTTP as a release serves it, every file under its own name. Nothing here
@@ -24,7 +23,6 @@ import { ACCOUNT_BUILD } from '../src/account.ts';
 import { ACCOUNT_BUILD_ID, ArtefactFetchError, BUILD_RELEASE, artefactCache, artefactFailureIn } from '../src/artefacts.ts';
 import { describeProgress } from '../src/progress.ts';
 
-const PROFILE = fileURLToPath(new URL('../app/profile.ts', import.meta.url));
 // The smallest circuit: the permissionless shielded deposit, 11 MB of keys.
 const CIRCUIT = 'deposit_shielded';
 const FILES = [`keys/${CIRCUIT}.prover`, `keys/${CIRCUIT}.verifier`, `zkir/${CIRCUIT}.bzkir`];
@@ -299,47 +297,7 @@ describe("midnight-js's provider over the cache", () => {
   });
 });
 
-// Where every party's proofs find their artefacts, as the repository's
-// profile settles it from the environment when its context is first built.
-const artefactsWith = (env: Record<string, string>): Promise<{ readonly artefacts?: string; readonly refusal?: string }> => {
-  const environment: NodeJS.ProcessEnv = { ...process.env };
-  delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
-  delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE;
-  Object.assign(environment, env);
-  const script = `import(${JSON.stringify(PROFILE)}).then(({ benchContext }) => { const settled = benchContext().artefacts; console.log(typeof settled === 'string' ? settled : settled.directory); }).catch((error) => { console.error(error.message); process.exit(1); })`;
-  return new Promise((resolve) => {
-    execFile(process.execPath, ['--input-type=module', '-e', script], { env: environment, encoding: 'utf8' }, (error, stdout, stderr) =>
-      resolve(error === null ? { artefacts: stdout.trim() } : { refusal: stderr.trim() }),
-    );
-  });
-};
-
-describe('the artefacts a profile proves with', () => {
-  it("are this repository's own build when no cache is named", async () => {
-    assert.deepEqual(await artefactsWith({}), { artefacts: ACCOUNT_BUILD });
-  });
-
-  it('are a cache for this build in the directory named', async () => {
-    const root = temporaryDirectory('chain-cache-');
-    assert.deepEqual(await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: root, MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() }), { artefacts: join(root, ACCOUNT_BUILD_ID) });
-  });
-
-  it('report the fetch of a large file, as the cache fills', async () => {
-    const environment: NodeJS.ProcessEnv = { ...process.env, MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: temporaryDirectory('chain-cache-'), MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: ACCOUNT_BUILD };
-    const script = `const { benchContext } = await import(${JSON.stringify(PROFILE)}); await benchContext().artefacts.ensure([${JSON.stringify(CIRCUIT)}]);`;
-    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: environment, encoding: 'utf8' });
-    assert.match(stdout, new RegExp(`fetching keys/${CIRCUIT}\\.prover \\(11 MB\\), once, from `));
-    assert.match(stdout, new RegExp(`fetched keys/${CIRCUIT}\\.prover in \\d+\\.\\d s`));
-  });
-
-  it('refuse a relative cache directory', async () => {
-    assert.match((await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: 'cache' })).refusal ?? '', /must be an absolute path/);
-  });
-
-  it('refuse a source with no cache to fetch into', async () => {
-    assert.match((await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() })).refusal ?? '', /needs MIDNIGHT_ACCOUNT_ARTEFACTS_DIR/);
-  });
-
+describe('the artefacts, as the SDK takes them', () => {
   it('are not the SDK\'s concern: its agent session loads whatever the environment', async () => {
     const environment: NodeJS.ProcessEnv = { ...process.env, MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() };
     delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;

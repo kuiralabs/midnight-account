@@ -5,10 +5,18 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MidnightBech32m, ShieldedAddress, ShieldedCoinPublicKey, ShieldedEncryptionPublicKey } from '@midnightntwrk/wallet-sdk/address-format';
-import { hexOf } from '@kuiralabs/midnight-account';
+import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { parseShieldedAddress } from '../src/addresses.ts';
-import { MERCHANT_SEED, NETWORK_ID } from '../app/localnet.ts';
-import { shieldedAddressOf } from '../app/seedWallets.ts';
+import { ZswapSecretKeys } from '@midnight-ntwrk/midnight-js-protocol/ledger';
+import { getShieldedSeed } from '@midnight-ntwrk/testkit-js';
+
+const NETWORK_ID = 'undeployed';
+// A local network's third genesis seed, whose shielded keys are derived as its wallet derives them (the Zswap role of account 0, key 0).
+const MERCHANT_SEED = '0000000000000000000000000000000000000000000000000000000000000003';
+const shieldedAddressOf = (walletSeed: string) => {
+  const keys = ZswapSecretKeys.fromSeed(getShieldedSeed(walletSeed));
+  return { coinPublicKey: fromHex(keys.coinPublicKey, 32), encryptionPublicKey: keys.encryptionPublicKey };
+};
 
 const merchant = shieldedAddressOf(MERCHANT_SEED);
 const written = (networkId: string): string =>

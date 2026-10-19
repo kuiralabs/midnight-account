@@ -35,7 +35,7 @@ those documents, never from Passport's code:
 end to end by an owner and an agent. See `chain/README.md`.
 
 **Findings** for Passport, midnight-js, Compact and the node are drafted in
-`docs/findings/`. The plan for the agent connector, `midnight-mandate`, its
+midnight-bench's `docs/findings/`. The plan for the agent connector, `midnight-mandate`, its
 decisions and its progress are in `kuiralabs/midnight-agents-internal`
 (`plan/PHASE_2.md`, `DECISIONS.md` and `STATUS.md`).
 
@@ -75,7 +75,7 @@ Two packages, built to JavaScript:
 - **`@kuiralabs/midnight-account`** (`account/`): the runtime-free library in `account/src/`.
 - **`@kuiralabs/midnight-account-chain`** (`chain/`): the SDK on ledger 9. It exports eleven entry points (`context`, `reader`, `owner`, `agent`, `deposit`, `artefacts`, `connector`, `addresses`, `errors`, `testing`, `contract`; `chain/src/entry/`) and nothing else. It holds no ambient state: the application gives it a context (its network, where the proving keys come from, a clock, a progress listener) and its ports (a fee wallet, the owner's device or the agent's key, the stores for their records, where private state lives and its password). `docs/sdk-surface.md` is the design. It carries the compiled contract's JavaScript and compactc's manifest, but not the proving keys (4 GB in all): its artefact cache fetches each file as midnight-js first asks for it, from the build's release in [kuiralabs/midnight-account-artifacts](https://github.com/kuiralabs/midnight-account-artifacts) or a source the application names, and keeps it only if it matches that manifest.
 
-The repository's application side is not published: `chain/app/` (the local network's preset, the profile, the seed wallets, the bench agent's vault), the scripts, the owner's command line and `chain/driver.ts`, through which another wallet's tools run the owner's side until they call the SDK in their own process. It uses the SDK as any application does. testkit-js is a development dependency: only that side loads it, so a client of the package never installs it.
+The application side that once lived here (the local network's preset, the profile and seed wallets, the scripts, the owner's command line and the driver) is midnight-bench's now ([kuiralabs/midnight-bench](https://github.com/kuiralabs/midnight-bench)), an application of the SDK. testkit-js is a development dependency: only the SDK's tests load it, so a client of the package never installs it.
 
 **One copy of Midnight's on-chain runtime.** An application must load one copy of `@midnightntwrk/onchain-runtime-v4`: two copies break every agent payment ("expected instance of StateValue"). midnight-js-protocol pins it exactly and compact-runtime asks only for a range, so the chain package declares it at exactly midnight-js-protocol's version, and a fresh install gets one copy. A project whose lockfile already placed a newer copy for compact-runtime keeps two until `npm dedupe` moves them to one; `npm ls @midnightntwrk/onchain-runtime-v4` shows which it has.
 
