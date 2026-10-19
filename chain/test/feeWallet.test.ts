@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { inspect } from 'node:util';
 import { after, describe, it } from 'node:test';
 import { hexOf, k1PublicKey, k1SecretKey, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
@@ -13,8 +14,9 @@ import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-
 import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
 import { LOCALNET } from '../app/localnet.ts';
 import { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } from '../src/account.ts';
-import { AccountOnRecordError, bootDeviceOf, deployAccount, freshBootDevice } from '../src/deploy.ts';
-import { JubjubDevice, K256Device } from '../src/device.ts';
+import { AccountOnRecordError, deployAccount } from '../src/deploy.ts';
+import { JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../src/device.ts';
+import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { openSessionOver } from '../src/session.ts';
@@ -92,32 +94,61 @@ describe('a store written before accountProviders built its own providers', () =
   });
 });
 
-describe('a boot device the caller brings', () => {
-  it('is the device the owner\'s session rebuilds from the record, on k1', () => {
+// Everything an object holds in its properties, enumerable or not, with
+// bytes as hex and big integers as decimals: where a secret held as a
+// property would show.
+const heldText = (value: object): string =>
+  JSON.stringify(Object.fromEntries(Object.getOwnPropertyNames(value).map((name) => [name, (value as Record<string, unknown>)[name]])), (_, held) =>
+    held instanceof Uint8Array ? hexOf(held) : typeof held === 'bigint' ? held.toString() : held,
+  );
+
+describe('an owner device of a secret the caller holds', () => {
+  it('is the device of that secret, and gives it back in the same form, on k1', () => {
     const sk = k1SecretKey();
-    const boot = bootDeviceOf('k1', hexOf(sk));
-    assert.deepEqual(boot.pk, k1PublicKey(sk));
-    assert.deepEqual(new K256Device(sk).pk, boot.pk);
-    assert.equal(boot.sk, hexOf(sk));
+    const device = ownerDeviceFromSecret('k1', hexOf(sk));
+    assert.ok(device instanceof K256Device);
+    assert.deepEqual(device.pk, k1PublicKey(sk));
+    assert.equal(device.secretText(), hexOf(sk));
   });
 
-  it('is the device the owner\'s session rebuilds from the record, on v1', () => {
+  it('is the device of that secret, and gives it back in the same form, on v1', () => {
     const sk = v1SecretKey();
-    const boot = bootDeviceOf('v1', sk.toString());
-    assert.deepEqual(boot.pk, v1PublicKey(sk));
-    assert.deepEqual(new JubjubDevice(BigInt(boot.sk)).pk, boot.pk);
+    const device = ownerDeviceFromSecret('v1', sk.toString());
+    assert.ok(device instanceof JubjubDevice);
+    assert.deepEqual(device.pk, v1PublicKey(sk));
+    assert.equal(device.secretText(), sk.toString());
+  });
+
+  it('never shows its secret when printed or serialised', () => {
+    for (const device of [freshOwnerDevice('k1'), freshOwnerDevice('v1')]) {
+      const secret = device.secretText();
+      assert.ok(!heldText(device).includes(secret));
+      assert.ok(!inspect(device, { depth: 8, showHidden: true }).includes(secret));
+    }
+  });
+});
+
+describe('a grantee of a secret the caller holds', () => {
+  it('never shows its secret when printed or serialised, and gives it back in the same form', () => {
+    for (const arm of ['k1', 'v1'] as const) {
+      const grantee = freshGrantee(arm);
+      const secret = grantee.secretText();
+      assert.deepEqual(granteeFromSecret(arm, secret).key, grantee.key);
+      assert.ok(!heldText(grantee).includes(secret));
+      assert.ok(!inspect(grantee, { depth: 8, showHidden: true }).includes(secret));
+    }
   });
 });
 
 describe('with an owner record already there', () => {
   it('a session refuses a connection to another account, and a deploy refuses to replace the record', async () => {
     const store = directoryOwnerStore(records);
-    store.writeOwner({ contractAddress: ACCOUNT, deviceArm: 'k1', deviceSk: hexOf(k1SecretKey()), bootSalt: '00'.repeat(32), encryptionSecret: '01'.repeat(32) });
+    store.writeOwner({ contractAddress: ACCOUNT, bootSalt: '00'.repeat(32), encryptionSecret: '01'.repeat(32) });
 
     const elsewhere = { address: 'cd'.repeat(32) } as Parameters<typeof openSessionOver>[0];
-    await assert.rejects(openSessionOver(elsewhere, store), new RegExp(`the connection is to ${'cd'.repeat(32)}, but the owner record is for ${ACCOUNT}`));
+    await assert.rejects(openSessionOver(elsewhere, store, freshOwnerDevice('k1')), new RegExp(`the connection is to ${'cd'.repeat(32)}, but the owner record is for ${ACCOUNT}`));
 
     const providers = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION);
-    await assert.rejects(deployAccount(context, providers, store, freshBootDevice('k1')), AccountOnRecordError);
+    await assert.rejects(deployAccount(context, providers, store, freshOwnerDevice('k1')), AccountOnRecordError);
   });
 });

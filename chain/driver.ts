@@ -20,12 +20,13 @@
 // live (they are LevelDB directories under it).
 
 import type { Arm } from '@kuiralabs/midnight-account';
-import { OWNER_LOCATION, OWNER_STORE, benchContext } from './app/profile.ts';
+import { OWNER_KEYS, OWNER_LOCATION, OWNER_STORE, benchContext, ownerDevice } from './app/profile.ts';
 import { type Out, runOwner } from './cli/owner.ts';
 import { artefactFailureIn } from './src/artefacts.ts';
 import { connectOver } from './src/connect.ts';
-import { type DeployOutcome, bootDeviceOf, deployOwnerAccount, freshBootDevice } from './src/deploy.ts';
+import { type DeployOutcome, deployOwnerAccount } from './src/deploy.ts';
 import { depositShielded } from './src/deposit.ts';
+import { freshOwnerDevice, ownerDeviceFromSecret } from './src/device.ts';
 import type { FeeWallet } from './src/providers.ts';
 import { openSessionOver, ownerRecordOf } from './src/session.ts';
 
@@ -47,20 +48,24 @@ const reportingArtefactFailure = async <T>(run: () => Promise<T>): Promise<T> =>
 // The account the records name, if any.
 export const accountOnRecord = (): { readonly address: string; readonly arm: Arm } | undefined => {
   const owner = OWNER_STORE.readOwner();
-  return owner === undefined ? undefined : { address: owner.contractAddress, arm: owner.deviceArm ?? 'v1' };
+  return owner === undefined ? undefined : { address: owner.contractAddress, arm: ownerDevice().arm };
 };
 
 // Deploys the owner's account on the k1 arm, paid by `wallet`, and activates
 // its boot device, so the account is ready for its owner's commands. On a
-// device secret the caller brings (32 bytes of hex), or a fresh one. Safe to
-// run again (src/deploy.ts).
+// device secret the caller brings (32 bytes of hex), or a fresh one, kept
+// beside the records before the deploy is submitted. An account already on
+// record keeps its own device, and the secret brought is then not read. Safe
+// to run again (src/deploy.ts).
 export const deployOver = (wallet: FeeWallet, deviceSk?: string): Promise<DeployOutcome> =>
-  reportingArtefactFailure(() => deployOwnerAccount(benchContext(), wallet, OWNER_STORE, OWNER_LOCATION, deviceSk === undefined ? freshBootDevice('k1') : bootDeviceOf('k1', deviceSk)));
+  reportingArtefactFailure(() =>
+    deployOwnerAccount(benchContext(), wallet, OWNER_STORE, OWNER_LOCATION, () => OWNER_KEYS.read() ?? OWNER_KEYS.keep(deviceSk === undefined ? freshOwnerDevice('k1') : ownerDeviceFromSecret('k1', deviceSk))),
+  );
 
 // Runs one of the owner's commands (cli/owner.ts) with `wallet` paying, and
 // returns its exit code. The result goes to `out`; progress is logged.
 export const runOwnerOver = async (wallet: FeeWallet, argv: readonly string[], out: Out): Promise<number> =>
-  runOwner(argv, async () => openSessionOver(await connectOver(benchContext(), ownerRecordOf(OWNER_STORE).contractAddress, wallet, OWNER_LOCATION, async () => {}), OWNER_STORE), out);
+  runOwner(argv, async () => openSessionOver(await connectOver(benchContext(), ownerRecordOf(OWNER_STORE).contractAddress, wallet, OWNER_LOCATION, async () => {}), OWNER_STORE, ownerDevice()), out);
 
 export type DepositOutcome = {
   readonly address: string;

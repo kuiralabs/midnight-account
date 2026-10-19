@@ -24,8 +24,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ACCOUNT_BUILD } from '../src/account.ts';
 import { artefactCache } from '../src/artefacts.ts';
 import { type AccountContext, type ArtefactSource, accountContext } from '../src/context.ts';
-import { directoryOwnerStore } from '../src/directoryStore.ts';
-import { describeProgress } from '../src/progress.ts';
+import type { OwnerDevice } from '../src/device.ts';
+import { directoryDeviceKeys, directoryOwnerStore } from '../src/directoryStore.ts';
+import { type ProgressListener, describeProgress } from '../src/progress.ts';
 import type { PrivateStateLocation } from '../src/providers.ts';
 import { LOCALNET_NETWORK } from './localnet.ts';
 
@@ -58,8 +59,12 @@ export const ensureStateDir = (): void => {
   mkdirSync(STATE_DIR, { recursive: true });
 };
 
-// The owner's records, in the profile's directory.
+// The owner's records, and the owner's device beside them, in the profile's directory.
 export const OWNER_STORE = directoryOwnerStore(fileURLToPath(STATE_DIR));
+export const OWNER_KEYS = directoryDeviceKeys(fileURLToPath(STATE_DIR));
+
+// The SDK's progress, printed as it comes.
+const printProgress: ProgressListener = (event) => console.log(describeProgress(event));
 
 // A private-state store name for this profile.
 const profileStore = (base: string): string => (PROFILE === undefined ? base : `${base}-${PROFILE}`);
@@ -86,13 +91,18 @@ const artefactsFromEnvironment = (): ArtefactSource => {
     return ACCOUNT_BUILD;
   }
   if (!isAbsolute(directory)) throw new Error(`MIDNIGHT_ACCOUNT_ARTEFACTS_DIR must be an absolute path: ${JSON.stringify(directory)}`);
-  return artefactCache(directory, source === undefined ? {} : { source });
+  return artefactCache(directory, { progress: printProgress, ...(source === undefined ? {} : { source }) });
 };
 
 // The context the scripts act in: the local network, the artefacts above,
-// and the SDK's progress printed as it comes. Built the first time a script
-// needs it, so a module that only names the profile's paths needs no
-// artefacts.
+// and the SDK's progress printed. Built the first time a script needs it, so
+// a module that only names the profile's paths needs no artefacts.
 let context: AccountContext | undefined;
-export const benchContext = (): AccountContext =>
-  (context ??= accountContext({ network: LOCALNET_NETWORK, artefacts: artefactsFromEnvironment(), progress: (event) => console.log(describeProgress(event)) }));
+export const benchContext = (): AccountContext => (context ??= accountContext({ network: LOCALNET_NETWORK, artefacts: artefactsFromEnvironment(), progress: printProgress }));
+
+// The owner's device, which the profile's records name.
+export const ownerDevice = (): OwnerDevice => {
+  const device = OWNER_KEYS.read();
+  if (device === undefined) throw new Error(`${fileURLToPath(STATE_DIR)} holds no owner device: deploy an account first`);
+  return device;
+};

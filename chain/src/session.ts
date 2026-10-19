@@ -6,7 +6,7 @@
 import { type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
 import type { Connection } from './connect.ts';
-import { JubjubDevice, K256Device, type OwnerDevice, recoverUseCounter } from './device.ts';
+import { type OwnerDevice, recoverUseCounter } from './device.ts';
 import { ownerCalls } from './ownerCalls.ts';
 import type { IssuedResponse } from './mailbox.ts';
 import type { ChangeJson, OwnerRecord, OwnerStore } from './ownerStore.ts';
@@ -48,10 +48,6 @@ export const ownerRecordOf = (store: OwnerStore): OwnerRecord => {
   return record;
 };
 
-// The device the records hold the secret of.
-export const ownerDeviceOf = (record: OwnerRecord): OwnerDevice =>
-  record.deviceArm === 'k1' ? new K256Device(fromHex(record.deviceSk, 32)) : new JubjubDevice(BigInt(record.deviceSk));
-
 // Where the owner's sealed responses go besides the mailbox: a courier that
 // carries each to its agent off chain (a link, a QR code, a file), for an
 // agent that cannot read the chain. Re-seals after a rotation go the same way.
@@ -60,16 +56,15 @@ export type ResponseCourier = (response: IssuedResponse) => void;
 export type SessionOptions = { readonly courier?: ResponseCourier };
 
 // The owner's session over a connection the caller made, to the account the
-// store's records name: whoever pays the fees, the owner's keys and records
-// are the same.
-export const openSessionOver = async <C extends Connection>(connection: C, store: OwnerStore, { courier }: SessionOptions = {}) => {
+// store's records name, signed by the owner's `device`: whoever pays the
+// fees, the owner's keys and records are the same.
+export const openSessionOver = async <C extends Connection>(connection: C, store: OwnerStore, device: OwnerDevice, { courier }: SessionOptions = {}) => {
   let owner = ownerRecordOf(store);
   const writeOwner = (record: OwnerRecord): void => store.writeOwner(record);
   if (connection.address !== owner.contractAddress) {
     throw new Error(`the connection is to ${connection.address}, but the owner record is for ${owner.contractAddress}`);
   }
   const { self, providers, readLedger } = connection;
-  const device = ownerDeviceOf(owner);
   const calls = ownerCalls(connection, device);
 
   const state = await readLedger();

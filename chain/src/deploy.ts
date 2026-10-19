@@ -24,10 +24,11 @@ import { createUnprovenDeployTx, findDeployedContract, submitTx } from '@midnigh
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
 import { ContractDeploy, ContractState, Intent, Transaction } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
-import { type Arm, type Point, accountEncryptionKeyPair, bootCommitmentPreimage, fromHex, hexOf, k1PublicKey, k1SecretKey, sha256, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
+import { type Arm, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, sha256 } from '@kuiralabs/midnight-account';
 import { ACCOUNT_CIRCUITS, type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { connectOver } from './connect.ts';
-import type { AccountContext } from './context.ts';
+import { type AccountContext, systemClock } from './context.ts';
+import type { OwnerDevice } from './device.ts';
 import { insertMissingVerifierKeys } from './maintenance.ts';
 import type { OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
@@ -59,31 +60,17 @@ const firstWave = (arm: Arm): readonly AccountCircuitId[] => [
   ...BORN_ARM_OPERATIONS.map((operation): AccountCircuitId => `${operation}_with_${ARM_SUFFIX[arm]}`),
 ];
 
-// The boot device, with its secret as the owner's records store it: a
-// decimal JubJub scalar on v1, 32 bytes of hex on k1.
-export type BootDevice = { readonly arm: Arm; readonly sk: string; readonly pk: Point };
+export class AccountOnRecordError extends Error {
+  override readonly name = 'AccountOnRecordError';
+}
 
-export const freshBootDevice = (arm: Arm): BootDevice => {
-  if (arm === 'v1') {
-    const sk = v1SecretKey();
-    return { arm, sk: sk.toString(), pk: v1PublicKey(sk) };
-  }
-  const sk = k1SecretKey();
-  return { arm, sk: hexOf(sk), pk: k1PublicKey(sk) };
-};
-
-// The boot device of a secret the application already holds (one derived
-// from a wallet's seed, say), in the records' form.
-export const bootDeviceOf = (arm: Arm, sk: string): BootDevice =>
-  arm === 'v1' ? { arm, sk, pk: v1PublicKey(BigInt(sk)) } : { arm, sk, pk: k1PublicKey(fromHex(sk, 32)) };
-
-export class AccountOnRecordError extends Error {}
-
-// Deploys the account born on `device`'s arm, paid by the providers' wallet,
-// and returns its address once every verifier key is on chain and the
-// maintenance authority is retired. A store that already holds an account is
-// refused: a deploy never replaces an account's keys.
-export const deployAccount = async (context: AccountContext, providers: AccountProviders, store: OwnerStore, device: BootDevice): Promise<string> => {
+// Deploys the account born on `device`'s arm and key, paid by the providers'
+// wallet, and returns its address once every verifier key is on chain and
+// the maintenance authority is retired. The application keeps the device
+// before calling: the records written before the deploy is submitted name
+// the account, and the device must already be safe. A store that already
+// holds an account is refused: a deploy never replaces an account's keys.
+export const deployAccount = async (context: AccountContext, providers: AccountProviders, store: OwnerStore, device: OwnerDevice): Promise<string> => {
   if (store.readOwner() !== undefined) throw new AccountOnRecordError('the owner store already holds an account: deploy another account into a store of its own');
 
   const bootSalt = new Uint8Array(randomBytes(32));
@@ -116,7 +103,7 @@ export const deployAccount = async (context: AccountContext, providers: AccountP
   const intent = Intent.new(new Date(context.clock().getTime() + DEPLOY_TTL_MS)).addDeploy(deploy);
   const unprovenTx = Transaction.fromParts(context.network.networkId, undefined, undefined, intent);
 
-  const record: OwnerRecord = { contractAddress: address, deviceArm: device.arm, deviceSk: device.sk, bootSalt: hexOf(bootSalt), encryptionSecret: hexOf(encryption.secret) };
+  const record: OwnerRecord = { contractAddress: address, bootSalt: hexOf(bootSalt), encryptionSecret: hexOf(encryption.secret) };
   store.writeOwner(record);
   providers.privateStateProvider.setContractAddress(address);
   await providers.privateStateProvider.set(PRIVATE_STATE_ID, constructed.private.initialPrivateState);
@@ -156,6 +143,7 @@ export const unlandedDeploy = (recordedAtMs: number, nowMs: number): UnlandedDep
 };
 
 export class DeployInFlightError extends Error {
+  override readonly name = 'DeployInFlightError';
   readonly address: string;
   readonly until: Date;
 
@@ -176,14 +164,23 @@ export type DeployOutcome = {
   readonly setAside?: string;
 };
 
-// The owner's account ready for its commands: deployed on `device`, paid by
-// `wallet`, with its boot device activated.
+// A store that cannot say when its records were written cannot tell a deploy
+// that may still land from one that never will.
+export class UnknownRecordAgeError extends Error {
+  override readonly name = 'UnknownRecordAgeError';
+}
+
+// The owner's account ready for its commands, paid by `wallet`, with its boot
+// device activated. `device` gives the owner's device once the deploy knows
+// which account it acts on: the one the records name, or, when it deploys a
+// new account, a new device the application keeps before returning it. It is
+// called once.
 //
 // Safe to run again: an account whose deploy stopped part way is completed,
 // one already complete is only activated if it was not, and the records of a
 // deploy that never reached the chain are set aside (never deleted) once it
 // no longer can.
-export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWallet, store: OwnerStore, location: PrivateStateLocation, device: BootDevice): Promise<DeployOutcome> => {
+export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWallet, store: OwnerStore, location: PrivateStateLocation, device: () => OwnerDevice): Promise<DeployOutcome> => {
   // Whether the deploy transaction was ever handed to the wallet to submit:
   // when it was not, a failed deploy left nothing that can land.
   let wasSubmitted = false;
@@ -205,8 +202,10 @@ export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWal
   const recorded = store.readOwner();
   if (recorded !== undefined) {
     if ((await providers.publicDataProvider.queryContractState(recorded.contractAddress)) === null) {
-      const writtenAt = store.ownerWrittenAt() ?? context.clock();
-      const unlanded = unlandedDeploy(writtenAt.getTime(), context.clock().getTime());
+      // The records' age, by the clock that stamped them.
+      const writtenAt = store.ownerWrittenAt();
+      if (writtenAt === undefined) throw new UnknownRecordAgeError(`the owner store holds ${recorded.contractAddress} but cannot say when it was written`);
+      const unlanded = unlandedDeploy(writtenAt.getTime(), systemClock().getTime());
       if (unlanded.kind === 'may-still-land') throw new DeployInFlightError(recorded.contractAddress, unlanded.until);
       keptAt = store.setAsideOwner();
     } else {
@@ -216,9 +215,10 @@ export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWal
       isResumed = true;
     }
   }
+  const owner = device();
   if (address === undefined) {
     try {
-      address = await deployAccount(context, providers, store, device);
+      address = await deployAccount(context, providers, store, owner);
     } catch (error) {
       // Nothing was submitted, so the records deployAccount wrote name an
       // account that can never exist: out of the way at once, not in an hour.
@@ -227,8 +227,8 @@ export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWal
     }
   }
 
-  const session = await openSessionOver(await connectOver(context, address, watched, location, async () => {}), store);
-  const isActivated = (await session.readLedger()).device_count === 0n;
-  if (isActivated) await session.calls.activate(session.bootSalt);
-  return { address, resumed: isResumed, activated: isActivated, ...(keptAt === undefined ? {} : { setAside: keptAt }) };
+  const session = await openSessionOver(await connectOver(context, address, watched, location, async () => {}), store, owner);
+  const needsActivation = (await session.readLedger()).device_count === 0n;
+  if (needsActivation) await session.calls.activate(session.bootSalt);
+  return { address, resumed: isResumed, activated: needsActivation, ...(keptAt === undefined ? {} : { setAside: keptAt }) };
 };

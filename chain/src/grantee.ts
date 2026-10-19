@@ -33,23 +33,25 @@ export type K1GrantAuthorisation = readonly [pk: Secp256k1Point, envelope: bigin
 
 const SPENDING_ENVELOPE = 0;
 
+// The secret is not a property: printing a grantee does not print it, and
+// only `secretText` gives it out, for the store that keeps it.
 export class JubjubGrantee {
   readonly arm = 'v1';
-  readonly sk: bigint;
   readonly key: { readonly arm: 'v1'; readonly pk: Point };
+  readonly #sk: bigint;
 
   constructor(sk: bigint) {
-    this.sk = sk;
+    this.#sk = sk;
     this.key = { arm: 'v1', pk: v1PublicKey(sk) };
   }
 
-  // How the vault stores the secret: a decimal JubJub scalar.
-  get secret(): string {
-    return this.sk.toString();
+  // The secret as a store keeps it: a decimal JubJub scalar.
+  secretText(): string {
+    return this.#sk.toString();
   }
 
   authorise(self: Bytes32, record: GrantRecord, call: GrantCall, openings: GrantOpenings): V1GrantAuthorisation {
-    const { sigR, s, grindNonce } = signV1(this.sk, (announcement, grind) =>
+    const { sigR, s, grindNonce } = signV1(this.#sk, (announcement, grind) =>
       grantChallengePreimage(self, { arm: 'v1', pk: this.key.pk, sigR: announcement, grindNonce: grind }, record, call),
     );
     return [toJubjubPoint(this.key.pk), ...openings, toJubjubPoint(sigR), s, grindNonce];
@@ -58,22 +60,22 @@ export class JubjubGrantee {
 
 export class K256Grantee {
   readonly arm = 'k1';
-  readonly sk: Uint8Array;
   readonly key: { readonly arm: 'k1'; readonly pk: Point; readonly envelope: typeof SPENDING_ENVELOPE };
+  readonly #sk: Uint8Array;
 
   constructor(sk: Uint8Array) {
-    this.sk = sk;
+    this.#sk = sk;
     this.key = { arm: 'k1', pk: k1PublicKey(sk), envelope: SPENDING_ENVELOPE };
   }
 
-  // How the vault stores the secret: 32 bytes of hex.
-  get secret(): string {
-    return hexOf(this.sk);
+  // The secret as a store keeps it: 32 bytes of hex.
+  secretText(): string {
+    return hexOf(this.#sk);
   }
 
   authorise(self: Bytes32, record: GrantRecord, call: GrantCall, openings: GrantOpenings): K1GrantAuthorisation {
     const h = sha256(grantChallengePreimage(self, { arm: 'k1', pk: this.key.pk }, record, call));
-    return [toSecp256k1Point(this.key.pk), BigInt(this.key.envelope), ...openings, signK1Grant(this.sk, this.key.envelope, h)];
+    return [toSecp256k1Point(this.key.pk), BigInt(this.key.envelope), ...openings, signK1Grant(this.#sk, this.key.envelope, h)];
   }
 }
 
@@ -81,6 +83,7 @@ export type Grantee = JubjubGrantee | K256Grantee;
 
 export const freshGrantee = (arm: Arm): Grantee => (arm === 'v1' ? new JubjubGrantee(v1SecretKey()) : new K256Grantee(k1SecretKey()));
 
-export const granteeFromVault = (arm: Arm, secret: string): Grantee =>
+// The grantee of a secret an application already holds, in `secretText`'s form.
+export const granteeFromSecret = (arm: Arm, secret: string): Grantee =>
   arm === 'v1' ? new JubjubGrantee(BigInt(secret)) : new K256Grantee(fromHex(secret, 32));
 

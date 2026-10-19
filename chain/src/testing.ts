@@ -9,8 +9,6 @@ import type { OwnerRecord, OwnerStore, Roster } from './ownerStore.ts';
 
 const RECORD: OwnerRecord = {
   contractAddress: 'ab'.repeat(32),
-  deviceArm: 'k1',
-  deviceSk: 'cd'.repeat(32),
   bootSalt: 'ef'.repeat(32),
   encryptionSecret: '12'.repeat(32),
   pendingEncryptionSecrets: ['34'.repeat(32)],

@@ -19,7 +19,7 @@ import {
   x25519KeyPair,
 } from '@kuiralabs/midnight-account';
 import { type AgentIdentity, type AgentStore, grantRequestFor } from '../src/agent.ts';
-import { freshGrantee, granteeFromVault } from '../src/grantee.ts';
+import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
 import type { IssuedResponse } from '../src/mailbox.ts';
 import { ensureStateDir, stateFile } from './profile.ts';
 
@@ -75,7 +75,7 @@ const writeVault = (vault: AgentVault): void => writeFileSync(AGENT_VAULT, JSON.
 const identityOf = (vault: AgentVault): AgentIdentity => ({
   account: vault.account,
   clientId: vault.clientId,
-  grantee: granteeFromVault(vault.granteeArm ?? 'v1', vault.granteeSk),
+  grantee: granteeFromSecret(vault.granteeArm ?? 'v1', vault.granteeSk),
   readSecret: fromHex(vault.readSecret, 32),
 });
 
@@ -92,7 +92,7 @@ export const requestGrant = (account: string, clientId: string, slot: number, pa
       account,
       clientId: assertNormalisedClientId(clientId),
       granteeArm: arm,
-      granteeSk: grantee.secret,
+      granteeSk: grantee.secretText(),
       readSecret: hexOf(x25519KeyPair().secret),
       spent: {},
     });

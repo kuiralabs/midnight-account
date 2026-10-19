@@ -4,7 +4,7 @@
 // interruption leaves nothing the next run cannot finish. A store only has
 // to keep what it is given, and replace it atomically.
 
-import type { Arm, ScopeJson } from '@kuiralabs/midnight-account';
+import type { ScopeJson } from '@kuiralabs/midnight-account';
 
 // A change coin the owner's spend will create, recorded before the spend is
 // submitted (INV-4): until an inbox entry describes it, only this record can
@@ -16,14 +16,10 @@ export type ChangeJson = { readonly nonce: string; readonly color: string; reado
 // is ever dropped: a rotation that lands while a run dies, or one still in
 // the mempool when a retry signs another, never loses its key. Retired
 // secrets are kept, so the owner's walk still opens entries sealed before a
-// rotation.
-//
-// `deviceArm` is the boot device's arm, v1 when absent. Its `deviceSk` is a
-// decimal JubJub scalar on v1 and 32 bytes of hex on k1.
+// rotation. The owner's device is not here: the application keeps it, and
+// gives it to each session (src/device.ts).
 export type OwnerRecord = {
   readonly contractAddress: string;
-  readonly deviceArm?: Arm;
-  readonly deviceSk: string;
   readonly bootSalt: string;
   readonly encryptionSecret: string;
   readonly pendingEncryptionSecrets?: readonly string[];

@@ -34,9 +34,10 @@ export const concat = (...parts: readonly Uint8Array[]): Uint8Array => {
 export const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
 // Buffer's own hex decoder stops silently at the first bad character, so the
-// shape is checked first.
+// shape is checked first. The value is never repeated in the refusal: what is
+// parsed is often a secret.
 export const fromHex = (hex: string, length: number): Uint8Array => {
-  if (!/^([0-9a-f]{2})*$/.test(hex)) throw new Error(`not lowercase hex: ${hex.slice(0, 40)}`);
+  if (!/^([0-9a-f]{2})*$/.test(hex)) throw new Error(`not lowercase hex (${hex.length} characters, expected ${length * 2})`);
   const bytes = new Uint8Array(Buffer.from(hex, 'hex'));
   if (bytes.length !== length) throw new Error(`expected ${length} bytes, got ${bytes.length}`);
   return bytes;
