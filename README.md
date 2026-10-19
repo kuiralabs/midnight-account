@@ -77,6 +77,8 @@ Two packages, built to JavaScript:
 
 The repository's application side is not published: `chain/app/` (the local network's preset, the profile, the seed wallets, the bench agent's vault), the scripts, the owner's command line and `chain/driver.ts`, through which another wallet's tools run the owner's side until they call the SDK in their own process. It uses the SDK as any application does. testkit-js is a development dependency: only that side loads it, so a client of the package never installs it.
 
+**One copy of Midnight's on-chain runtime.** An application must load one copy of `@midnightntwrk/onchain-runtime-v4`: two copies break every agent payment ("expected instance of StateValue"). midnight-js-protocol pins it exactly and compact-runtime asks only for a range, so the chain package declares it at exactly midnight-js-protocol's version, and a fresh install gets one copy. A project whose lockfile already placed a newer copy for compact-runtime keeps two until `npm dedupe` moves them to one; `npm ls @midnightntwrk/onchain-runtime-v4` shows which it has.
+
 Chain depends on the library by its version, which the workspaces link to `account/` in this repository, so the published package names the same version the repository builds against. Both run built output:
 - **`chain/`** imports the library from `account/dist/`. After changing `account/src/`, run `npm run build -w account`; `chain/`'s typecheck does it itself. A build overwrites `dist/` in place, so whatever runs from it meanwhile keeps working; `npm run clean` empties it.
 - **`midnight-mandate`** rebuilds both before its tests, its typecheck and its e2e.
