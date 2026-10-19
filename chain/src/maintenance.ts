@@ -15,7 +15,6 @@
 // 32,229 refused verifier bytes, and packs to 25,000; so does this.
 
 import { submitTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import {
   ContractMaintenanceAuthority,
   ContractOperationVersionedVerifierKey,
@@ -31,6 +30,7 @@ import {
 } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId } from './account.ts';
+import type { AccountContext } from './context.ts';
 import type { AccountProviders } from './providers.ts';
 
 export const UPDATE_BUDGET_BYTES = 25_000;
@@ -74,6 +74,7 @@ const pack = (keys: readonly (readonly [AccountCircuitId, Uint8Array])[]): (read
 // One signed maintenance update, built at the authority's current counter,
 // submitted and required to succeed entirely.
 const submitUpdate = async (
+  { network, clock }: AccountContext,
   providers: AccountProviders,
   address: string,
   signingKey: SigningKey,
@@ -82,7 +83,7 @@ const submitUpdate = async (
   const counter = (await onChainState(providers, address)).maintenanceAuthority.counter;
   const update = new MaintenanceUpdate(address, updatesAt(counter), counter);
   const signed = update.addSignature(AUTHORITY_SIGNATURE_INDEX, signData(signingKey, update.dataToSign));
-  const unprovenTx = Transaction.fromParts(getNetworkId(), undefined, undefined, Intent.new(new Date(Date.now() + TTL_MS)).addMaintenanceUpdate(signed));
+  const unprovenTx = Transaction.fromParts(network.networkId, undefined, undefined, Intent.new(new Date(clock().getTime() + TTL_MS)).addMaintenanceUpdate(signed));
   const finalized = await submitTx(providers, { unprovenTx });
   if (finalized.status !== SucceedEntirely) throw new Error(`the maintenance update did not succeed entirely: ${finalized.status}`);
 };
@@ -99,6 +100,7 @@ export type CompletionOptions = { readonly retireAuthority: boolean };
 // last update also retires the maintenance authority. Safe to run again:
 // filled entry points are left alone.
 export const insertMissingVerifierKeys = async (
+  context: AccountContext,
   providers: AccountProviders,
   address: string,
   circuits: readonly AccountCircuitId[],
@@ -119,19 +121,19 @@ export const insertMissingVerifierKeys = async (
 
   const inserted: InsertedBatch[] = [];
   for (const [index, batch] of batches.entries()) {
-    const startedAt = Date.now();
+    const startedAt = performance.now();
     const inserts: SingleUpdate[] = batch.map(
       ([circuit, key]) => new VerifierKeyInsert(circuit, new ContractOperationVersionedVerifierKey(ZKIR_V3_OPERATION_VERSION, key)),
     );
     const isLast = index === batches.length - 1;
-    await submitUpdate(providers, address, signingKey, (counter) => (retireAuthority && isLast ? [...inserts, retirementAt(counter)] : inserts));
+    await submitUpdate(context, providers, address, signingKey, (counter) => (retireAuthority && isLast ? [...inserts, retirementAt(counter)] : inserts));
     inserted.push({
       circuits: batch.map(([circuit]) => circuit),
       bytes: batch.reduce((total, [, key]) => total + key.length, 0),
-      seconds: (Date.now() - startedAt) / 1000,
+      seconds: (performance.now() - startedAt) / 1000,
       retiredAuthority: retireAuthority && isLast,
     });
   }
-  if (retireAuthority && batches.length === 0) await submitUpdate(providers, address, signingKey, (counter) => [retirementAt(counter)]);
+  if (retireAuthority && batches.length === 0) await submitUpdate(context, providers, address, signingKey, (counter) => [retirementAt(counter)]);
   return inserted;
 };

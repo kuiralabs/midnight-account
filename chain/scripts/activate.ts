@@ -4,8 +4,8 @@
 //
 //   BENCH_PROFILE=k1 node scripts/activate.ts
 
-import { timed } from '../src/connect.ts';
-import { openSession } from '../src/seedWallets.ts';
+import { timed } from '../app/timed.ts';
+import { openSession } from '../app/seedWallets.ts';
 
 const session = await openSession();
 try {

@@ -11,9 +11,10 @@
 import { hexOf } from '@kuiralabs/midnight-account';
 import { type AgentSession } from '../src/agent.ts';
 import { type DiscoveredCoin, contractCoinCommitment, sentCoinOf, transactionOutputs, userCoinCommitment } from '../src/coins.ts';
-import { type ShieldedAddress, timed } from '../src/connect.ts';
-import { MERCHANT_SEED } from '../src/localnet.ts';
-import { openAgent, shieldedAddressOf } from '../src/seedWallets.ts';
+import type { ShieldedAddress } from '../src/addresses.ts';
+import { timed } from '../app/timed.ts';
+import { MERCHANT_SEED } from '../app/localnet.ts';
+import { openAgent, shieldedAddressOf } from '../app/seedWallets.ts';
 
 const MAILBOX_ONLY = '--mailbox-only';
 const [slotArgument = '0', ...others] = process.argv.slice(2).filter((argument) => argument !== MAILBOX_ONLY);
@@ -37,7 +38,7 @@ const pay = async (agent: AgentSession, amount: bigint): Promise<void> => {
   const { result, change } = await timed(`withdraw_shielded_with_grant (${agent.grantee.arm})`, () => agent.spendShielded(coin, merchant, amount));
   console.log(`  tx ${result.public.txHash}, block ${result.public.blockHeight}; spent under the grant: ${agent.spent()}`);
 
-  const outputs = await transactionOutputs(result.public.txHash);
+  const outputs = await transactionOutputs(agent.context.network, result.public.txHash);
   const paid = outputs.get(userCoinCommitment(sentCoinOf(coin, amount), merchant.coinPublicKey));
   if (paid === undefined || paid.contract !== undefined) throw new Error('the ledger created no coin of this value for the merchant');
   console.log(`  the merchant's coin of ${amount} is at mt_index ${paid.mtIndex}`);

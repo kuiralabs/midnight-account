@@ -6,8 +6,8 @@
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type Ledger, ledger } from '../managed/Account/contract/index.js';
+import type { Network } from './context.ts';
 import { queryIndexer } from './indexer.ts';
-import { LOCALNET } from './localnet.ts';
 import { grantFromMessages } from './mailbox.ts';
 
 export type AccountReader = {
@@ -21,8 +21,8 @@ export type AccountReader = {
   readonly readVerifierKey: (circuit: string) => Promise<Uint8Array | undefined>;
 };
 
-export const accountReader = (address: string): AccountReader => {
-  const provider = indexerPublicDataProvider({ queryURL: LOCALNET.indexer, subscriptionURL: LOCALNET.indexerWS });
+export const accountReader = (network: Network, address: string): AccountReader => {
+  const provider = indexerPublicDataProvider({ queryURL: network.indexer, subscriptionURL: network.indexerWS });
   const contractState = async () => {
     const state = await provider.queryContractState(address);
     if (state === null) throw new Error(`no contract at ${address}`);
@@ -35,7 +35,7 @@ export const accountReader = (address: string): AccountReader => {
     readVerifierKey: async (circuit: string): Promise<Uint8Array | undefined> => (await contractState()).operation(circuit)?.verifierKey,
     readBlockTime: async (): Promise<Date> => {
       // The indexer reports block timestamps in milliseconds.
-      const { block } = await queryIndexer<{ readonly block: { readonly timestamp: number } }>('{ block { timestamp } }');
+      const { block } = await queryIndexer<{ readonly block: { readonly timestamp: number } }>(network, '{ block { timestamp } }');
       return new Date(block.timestamp);
     },
   };

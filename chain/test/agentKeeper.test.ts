@@ -1,6 +1,6 @@
-// The bench's vault as the agent's keeper: the keys it holds, the running
-// spend per grant incarnation, and a figure an older vault kept by slot,
-// adopted on first read. Each case runs the module in a child process with a
+// The bench's vault as the agent's identity and agent store: the keys it
+// holds, the running spend per grant incarnation, and a figure an older vault
+// kept by slot, adopted on first read. Each case runs the module in a child process with a
 // state directory of its own, since the vault's path is fixed at load.
 
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const AGENT = fileURLToPath(new URL('../src/agent.ts', import.meta.url));
+const AGENT = fileURLToPath(new URL('../app/benchAgent.ts', import.meta.url));
 const ACCOUNT = 'ab'.repeat(32);
 const INCARNATION = `${'cd'.repeat(32)}@7`;
 
@@ -31,20 +31,20 @@ const stateWith = (vault: Record<string, unknown>): string => {
 
 const VAULT = { account: ACCOUNT, clientId: 'rdns:io.github.kuiralabs.bench-agent', granteeArm: 'v1', granteeSk: '12345', readSecret: 'ef'.repeat(32) };
 
-// Runs `body` (module code with `keeper` in scope, for the grant at slot 1)
+// Runs `body` (module code with `identity` and `keeper`, the vault's store for the grant at slot 1, in scope)
 // against the state directory, and returns what it printed.
 const withKeeper = async (state: string, body: string): Promise<string> => {
-  const script = `const { vaultKeeper } = await import(${JSON.stringify(AGENT)}); const keeper = vaultKeeper(1); ${body}`;
+  const script = `const { vaultIdentity, vaultStore } = await import(${JSON.stringify(AGENT)}); const identity = vaultIdentity(); const keeper = vaultStore(1); ${body}`;
   const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, MIDNIGHT_ACCOUNT_STATE_DIR: state }, encoding: 'utf8' });
   return stdout.trim();
 };
 
 const vaultIn = (state: string) => JSON.parse(readFileSync(join(state, 'agent.json'), 'utf8'));
 
-describe("the bench's vault as the agent's keeper", () => {
+describe("the bench's vault as the agent's identity and store", () => {
   it('holds the account, the origin and the keys the vault names', async () => {
     const state = stateWith({ ...VAULT, spent: {} });
-    const out = await withKeeper(state, "console.log(JSON.stringify({ account: keeper.account, clientId: keeper.clientId, arm: keeper.grantee.arm, read: Buffer.from(keeper.readSecret).toString('hex') }))");
+    const out = await withKeeper(state, "console.log(JSON.stringify({ account: identity.account, clientId: identity.clientId, arm: identity.grantee.arm, read: Buffer.from(identity.readSecret).toString('hex') }))");
     assert.deepEqual(JSON.parse(out), { account: ACCOUNT, clientId: VAULT.clientId, arm: 'v1', read: VAULT.readSecret });
   });
 

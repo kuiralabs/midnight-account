@@ -25,6 +25,7 @@ import { Event, type EventDetails, runtimeCoinCommitment, runtimeCoinNullifier }
 import { type Bytes32, type SealedCoin, ascii, fromHex, hexOf, openInboxEntry } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
 import type { AccountPrivateState, StoredCoin } from './account.ts';
+import type { Network } from './context.ts';
 import { queryIndexer, subscribeIndexer } from './indexer.ts';
 
 // The shapes the runtime reads a `ShieldedCoinInfo` and a contract-side
@@ -88,15 +89,15 @@ const EVERY_ACTION = `subscription ($address: HexEncoded!) {
   }
 }`;
 
-export const readAccountZswap = async (address: string): Promise<AccountZswap> => {
-  const latest = await queryIndexer<{ readonly contractAction: { readonly transaction: { readonly hash: string } } | null }>(LATEST_ACTION, { address });
+export const readAccountZswap = async (network: Network, address: string): Promise<AccountZswap> => {
+  const latest = await queryIndexer<{ readonly contractAction: { readonly transaction: { readonly hash: string } } | null }>(network, LATEST_ACTION, { address });
   if (latest.contractAction === null) throw new Error(`the indexer knows no contract at ${address}`);
   const lastHash = latest.contractAction.transaction.hash;
 
   const outputs = new Map<string, bigint>();
   const nullifiers = new Set<string>();
   const seen = new Set<string>();
-  await subscribeIndexer<ContractActionsPage>(EVERY_ACTION, { address }, ({ contractActions: { transaction } }) => {
+  await subscribeIndexer<ContractActionsPage>(network, EVERY_ACTION, { address }, ({ contractActions: { transaction } }) => {
     // One transaction can call the contract more than once.
     if (!seen.has(transaction.hash)) {
       seen.add(transaction.hash);
@@ -119,8 +120,8 @@ const TRANSACTION_EVENTS = `query ($hash: HexEncoded!) {
 
 // The coins one transaction created, by commitment, with the contract that
 // owns each (undefined for a user) and its tree index.
-export const transactionOutputs = async (hash: string): Promise<ReadonlyMap<string, { readonly contract: string | undefined; readonly mtIndex: bigint }>> => {
-  const { transactions } = await queryIndexer<TransactionPage>(TRANSACTION_EVENTS, { hash });
+export const transactionOutputs = async (network: Network, hash: string): Promise<ReadonlyMap<string, { readonly contract: string | undefined; readonly mtIndex: bigint }>> => {
+  const { transactions } = await queryIndexer<TransactionPage>(network, TRANSACTION_EVENTS, { hash });
   const outputs = new Map<string, { readonly contract: string | undefined; readonly mtIndex: bigint }>();
   for (const { zswapLedgerEvents } of transactions) {
     for (const event of zswapEvents(zswapLedgerEvents)) {

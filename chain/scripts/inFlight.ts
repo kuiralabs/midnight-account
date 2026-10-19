@@ -14,11 +14,11 @@
 
 import { hexOf } from '@kuiralabs/midnight-account';
 import { type AgentSession, type ProvedSpend } from '../src/agent.ts';
-import { timed } from '../src/connect.ts';
+import { timed } from '../app/timed.ts';
 import { depositShielded } from '../src/deposit.ts';
 import { finishInterrupted, revokeReadGrant } from '../src/issuance.ts';
-import { MERCHANT_SEED } from '../src/localnet.ts';
-import { openAgent, openSession, shieldedAddressOf } from '../src/seedWallets.ts';
+import { MERCHANT_SEED } from '../app/localnet.ts';
+import { openAgent, openSession, shieldedAddressOf } from '../app/seedWallets.ts';
 
 const MODES = ['deposit', 'revoke'] as const;
 const AMOUNT = 100_000n;

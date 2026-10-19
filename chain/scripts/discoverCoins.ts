@@ -2,7 +2,7 @@
 // inbox and the ledger's zswap events alone, and prints what it found.
 
 import { hexOf } from '@kuiralabs/midnight-account';
-import { openSession } from '../src/seedWallets.ts';
+import { openSession } from '../app/seedWallets.ts';
 
 const session = await openSession();
 try {

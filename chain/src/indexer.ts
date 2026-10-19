@@ -1,9 +1,9 @@
-// The indexer's GraphQL API (version 4), as the on-chain scripts read it: a
-// query over HTTP, and a subscription over the `graphql-transport-ws`
-// protocol the indexer speaks on its `/ws` path. Node's own WebSocket carries
-// the subscription.
+// The indexer's GraphQL API (version 4) of the network the application
+// names: a query over HTTP, and a subscription over the
+// `graphql-transport-ws` protocol the indexer speaks on its `/ws` path.
+// Node's own WebSocket carries the subscription.
 
-import { LOCALNET } from './localnet.ts';
+import type { Network } from './context.ts';
 
 type GraphQLError = { readonly message: string };
 type GraphQLResponse<T> = { readonly data?: T; readonly errors?: readonly GraphQLError[] };
@@ -15,8 +15,8 @@ const SUBSCRIPTION_IDLE_MS = 60_000;
 
 const failure = (errors: readonly GraphQLError[]): Error => new Error(`indexer: ${errors.map(({ message }) => message).join('; ')}`);
 
-export const queryIndexer = async <T>(query: string, variables: Readonly<Record<string, unknown>> = {}): Promise<T> => {
-  const response = await fetch(LOCALNET.indexer, {
+export const queryIndexer = async <T>(network: Network, query: string, variables: Readonly<Record<string, unknown>> = {}): Promise<T> => {
+  const response = await fetch(network.indexer, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ query, variables }),
@@ -32,9 +32,9 @@ export const queryIndexer = async <T>(query: string, variables: Readonly<Record<
 // `true`: enough has been read. A stream the server completes first, a
 // payload `onNext` cannot read, or a stream silent for a minute is a
 // failure, so a reader never mistakes part of the data for all of it.
-export const subscribeIndexer = <T>(query: string, variables: Readonly<Record<string, unknown>>, onNext: (data: T) => boolean): Promise<void> =>
+export const subscribeIndexer = <T>(network: Network, query: string, variables: Readonly<Record<string, unknown>>, onNext: (data: T) => boolean): Promise<void> =>
   new Promise((resolve, reject) => {
-    const socket = new WebSocket(LOCALNET.indexerWS, GRAPHQL_TRANSPORT_WS);
+    const socket = new WebSocket(network.indexerWS, GRAPHQL_TRANSPORT_WS);
     let isSettled = false;
     let idle: NodeJS.Timeout | undefined;
     const armIdle = (): void => {
@@ -52,7 +52,7 @@ export const subscribeIndexer = <T>(query: string, variables: Readonly<Record<st
     };
     armIdle();
     socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'connection_init' })));
-    socket.addEventListener('error', () => settle(new Error(`indexer: the subscription socket to ${LOCALNET.indexerWS} failed`)));
+    socket.addEventListener('error', () => settle(new Error(`indexer: the subscription socket to ${network.indexerWS} failed`)));
     socket.addEventListener('close', () => settle(new Error('indexer: the subscription socket closed early')));
     const onMessage = (data: unknown): void => {
       armIdle();

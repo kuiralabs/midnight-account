@@ -2,7 +2,7 @@
 // what it holds: the first check that the wallet SDK and the network agree.
 
 import { MidnightWalletProvider, createDefaultTestLogger } from '@midnight-ntwrk/testkit-js';
-import { GENESIS_SEED, LOCALNET } from '../src/localnet.ts';
+import { GENESIS_SEED, LOCALNET } from '../app/localnet.ts';
 
 const logger = createDefaultTestLogger();
 const provider = await MidnightWalletProvider.build(logger, LOCALNET, GENESIS_SEED);

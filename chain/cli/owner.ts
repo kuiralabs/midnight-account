@@ -18,7 +18,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { type GrantRequest, grantRequestFromLink, hexOf, sealedResponseLink } from '@kuiralabs/midnight-account';
-import { DEFAULT_LIMITS, type GrantLimits, exhaustedGrants, issueReadGrant, listRoster, revokeEveryGrant, revokeReadGrant, revokeReadGrants, termsFor } from '../src/issuance.ts';
+import { DEFAULT_LIMITS } from '../app/limits.ts';
+import { type GrantLimits, exhaustedGrants, issueReadGrant, revokeEveryGrant, revokeReadGrant, revokeReadGrants, termsFor } from '../src/issuance.ts';
 import { artefactFailureIn } from '../src/artefacts.ts';
 import type { Session } from '../src/session.ts';
 
@@ -111,9 +112,10 @@ const status = async (session: Session, flags: Flags, out: Out): Promise<void> =
 
 const grants = async (session: Session, flags: Flags, out: Out): Promise<void> => {
   const state = await session.readLedger();
-  const exhausted = new Set(exhaustedGrants(state).map((entry) => entry.grantId));
-  const roster = new Map(listRoster().map((entry) => [entry.grantId, entry] as const));
-  const now = BigInt(Math.floor(Date.now() / 1000));
+  const listed = session.store.readRoster();
+  const exhausted = new Set(exhaustedGrants(state, listed, session.context.clock()).map((entry) => entry.grantId));
+  const roster = new Map(listed.entries.map((entry) => [entry.grantId, entry] as const));
+  const now = BigInt(Math.floor(session.context.clock().getTime() / 1000));
   const rows = [...state.grants].map(([id, record]) => {
     const entry = roster.get(hexOf(id));
     const isExpired = record.scope.expires_at !== 0n && now >= record.scope.expires_at;
@@ -155,7 +157,8 @@ const issue = async (session: Session, flags: Flags, out: Out): Promise<void> =>
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error));
   }
-  const terms = termsFor(request, limitsFrom(flags));
+  // What the request asks for is shown before any session is used: its expiry counts from now.
+  const terms = termsFor(request, limitsFrom(flags), new Date());
   const asked = {
     account: request.account,
     clientId: request.clientId,
@@ -207,7 +210,7 @@ const revokeAll = async (session: Session, flags: Flags, out: Out): Promise<void
 // none named, every one spent to its cap at that moment (a set that only
 // grows, since spending is never undone).
 const revokeExhausted = async (session: Session, flags: Flags, out: Out): Promise<void> => {
-  const all = exhaustedGrants(await session.readLedger());
+  const all = exhaustedGrants(await session.readLedger(), session.store.readRoster(), session.context.clock());
   const named = flags.positional.slice(1);
   const notExhausted = named.find((id) => !all.some((entry) => entry.grantId === id));
   if (notExhausted !== undefined) throw new UsageError(`${notExhausted} is not a live read grant spent to its cap`);
@@ -283,4 +286,4 @@ export const runOwner = async (argv: readonly string[], open: () => Promise<Sess
 
 // Run as a command, the genesis wallet pays: its module is loaded only then, so
 // the driver, which brings its own wallet, never loads testkit-js.
-if (import.meta.main) process.exitCode = await runOwner(process.argv.slice(2), (await import('../src/seedWallets.ts')).openSession);
+if (import.meta.main) process.exitCode = await runOwner(process.argv.slice(2), (await import('../app/seedWallets.ts')).openSession);

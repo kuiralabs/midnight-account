@@ -1,15 +1,16 @@
 // Where the account's private state is kept: in the LevelDB directory the
-// caller names, wherever the process runs, and under the working directory
-// as before when it names none.
+// application names, wherever the process runs, and never under the working
+// directory unless that is what it named.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } from '../src/account.ts';
+import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import type { FeeWallet } from '../src/providers.ts';
+import { testContext } from './support.ts';
 
 const ACCOUNT = 'ab'.repeat(32);
 const made: string[] = [];
@@ -28,22 +29,24 @@ const wallet = { getCoinPublicKey: () => 'c0'.repeat(32) } as unknown as FeeWall
 describe("the account's private state", () => {
   it('is kept in the database the caller names', async () => {
     const database = join(temporaryDirectory(), 'agent-db');
-    const providers = accountProviders(wallet, { store: 'named', artefacts: ACCOUNT_BUILD, database });
+    const providers = accountProviders(testContext(), wallet, { store: 'named', database });
     providers.privateStateProvider.setContractAddress(ACCOUNT);
     await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     assert.ok(existsSync(database));
     assert.deepEqual(await providers.privateStateProvider.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
   });
 
-  it('is kept under the working directory when the caller names none', async () => {
+  it('leaves the working directory alone', async () => {
     const workingDirectory = temporaryDirectory();
+    const database = join(temporaryDirectory(), 'elsewhere-db');
     const started = process.cwd();
     process.chdir(workingDirectory);
     try {
-      const providers = accountProviders(wallet, { store: 'unnamed', artefacts: ACCOUNT_BUILD });
+      const providers = accountProviders(testContext(), wallet, { store: 'elsewhere', database });
       providers.privateStateProvider.setContractAddress(ACCOUNT);
       await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
-      assert.ok(existsSync(join(workingDirectory, 'midnight-level-db')));
+      assert.ok(existsSync(database));
+      assert.deepEqual(readdirSync(workingDirectory), []);
     } finally {
       process.chdir(started);
     }

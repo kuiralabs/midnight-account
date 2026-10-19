@@ -30,6 +30,8 @@ import { fileURLToPath } from 'node:url';
 import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import { type ProverKey, type VerifierKey, type ZKIR, ZKConfigProvider } from '@midnight-ntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from './account.ts';
+import type { ProgressListener } from './progress.ts';
+import { systemClock } from './context.ts';
 
 // Where each build's release is: its tag is `build-` and the build's id.
 const ARTEFACT_RELEASES = 'https://github.com/kuiralabs/midnight-account-artifacts/releases/download/';
@@ -204,14 +206,14 @@ export type ArtefactCacheOptions = {
   // Where missing files are fetched from: this build's release by default.
   readonly source?: string;
   readonly stallMs?: number;
-  // Where a large file's fetch is said: console.log, which a caller shows as progress.
-  readonly say?: (line: string) => void;
+  // Where a large file's fetch is reported, as it starts and once it is in.
+  readonly progress?: ProgressListener;
 };
 
 // The cache for this build under `root` (its own directory there, named by the
 // build's id, so two builds' files never mix): the manifest is placed in it,
 // and what a killed fetch left is removed.
-export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS, say = console.log }: ArtefactCacheOptions = {}): ArtefactCache => {
+export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS, progress = () => {} }: ArtefactCacheOptions = {}): ArtefactCache => {
   if (!isAbsolute(root)) throw new Error(`the proving artefacts' cache must be an absolute path, not ${JSON.stringify(root)}`);
   const from = sourceOf(source);
   const directory = join(root, ACCOUNT_BUILD_ID);
@@ -227,7 +229,7 @@ export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = 
     const fetching = (async () => {
       const target = join(directory, folder, name);
       const entry = entryOf(folder, name);
-      if (!(await matches(target, entry))) await fetchInto(from, folder, name, target, entry, stallMs, say);
+      if (!(await matches(target, entry))) await fetchInto(from, folder, name, target, entry, stallMs, progress);
     })().finally(() => inFlight.delete(relative));
     inFlight.set(relative, fetching);
     return fetching;
@@ -301,7 +303,7 @@ const removeAbandoned = (directory: string, abandonedAfterMs: number): void => {
       if (!TEMPORARY_NAME.test(name)) continue;
       const file = join(path, name);
       try {
-        if (Date.now() - statSync(file).mtimeMs > abandonedAfterMs) removeIfThere(file);
+        if (systemClock().getTime() - statSync(file).mtimeMs > abandonedAfterMs) removeIfThere(file);
       } catch (cause) {
         if (!hasCode(cause, 'ENOENT')) throw cause;
       }
@@ -323,13 +325,13 @@ const placeFile = async (temporary: string, target: string, entry: FileEntry): P
 // Fetches one file to a temporary path beside `target`, checks it against its
 // manifest entry, and only then moves it into place. A URL serves it under its
 // own name, a directory under its compactc directory.
-const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string, target: string, entry: FileEntry, stallMs: number, say: (line: string) => void): Promise<void> => {
+const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string, target: string, entry: FileEntry, stallMs: number, progress: ProgressListener): Promise<void> => {
   mkdirSync(dirname(target), { recursive: true });
   const temporary = temporaryPath(target);
   const from = source.kind === 'url' ? urlOf(source.base, name).href : join(source.path, folder, name);
   const isSaid = entry.size >= SAID_FROM_BYTES;
-  const startedAt = Date.now();
-  if (isSaid) say(`  fetching ${folder}/${name} (${Math.round(entry.size / BYTES_PER_MB)} MB), once, from ${source.kind === 'url' ? source.base.host : source.path}`);
+  const startedAt = performance.now();
+  if (isSaid) progress({ kind: 'artefact-fetching', file: `${folder}/${name}`, megabytes: Math.round(entry.size / BYTES_PER_MB), from: source.kind === 'url' ? source.base.host : source.path });
   try {
     if (source.kind === 'url') {
       await download(new URL(from), temporary, entry, stallMs);
@@ -345,5 +347,5 @@ const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string
   } finally {
     removeIfThere(temporary);
   }
-  if (isSaid) say(`  fetched ${folder}/${name} in ${((Date.now() - startedAt) / MS_PER_S).toFixed(1)} s`);
+  if (isSaid) progress({ kind: 'artefact-fetched', file: `${folder}/${name}`, seconds: (performance.now() - startedAt) / MS_PER_S });
 };

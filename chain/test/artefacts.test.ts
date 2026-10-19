@@ -22,8 +22,9 @@ import { promisify } from 'node:util';
 import { ZKConfigRegistry, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from '../src/account.ts';
 import { ACCOUNT_BUILD_ID, ArtefactFetchError, BUILD_RELEASE, artefactCache, artefactFailureIn } from '../src/artefacts.ts';
+import { describeProgress } from '../src/progress.ts';
 
-const PROFILE = fileURLToPath(new URL('../src/profile.ts', import.meta.url));
+const PROFILE = fileURLToPath(new URL('../app/profile.ts', import.meta.url));
 // The smallest circuit: the permissionless shielded deposit, 11 MB of keys.
 const CIRCUIT = 'deposit_shielded';
 const FILES = [`keys/${CIRCUIT}.prover`, `keys/${CIRCUIT}.verifier`, `zkir/${CIRCUIT}.bzkir`];
@@ -41,7 +42,7 @@ after(() => {
 // A source with nothing in it: a cache that succeeds with it fetched nothing.
 const nowhere = (): string => temporaryDirectory('chain-nowhere-');
 // Where a cache's progress goes when a test does not read it.
-const quietly = { say: (): void => {} };
+const quietly = { progress: (): void => {} };
 
 const sameAsBuild = (directory: string, files: readonly string[] = FILES): boolean =>
   files.every((file) => readFileSync(join(directory, file)).equals(readFileSync(join(ACCOUNT_BUILD, file))));
@@ -228,7 +229,7 @@ describe('the artefact cache', () => {
 
   it('says what it fetches when the file is large, and when it is in', async () => {
     const said: string[] = [];
-    await artefactCache(temporaryDirectory('chain-cache-'), { source: ACCOUNT_BUILD, say: (line) => said.push(line) }).ensure([CIRCUIT]);
+    await artefactCache(temporaryDirectory('chain-cache-'), { source: ACCOUNT_BUILD, progress: (event) => said.push(describeProgress(event)) }).ensure([CIRCUIT]);
     assert.equal(said.length, 2, said.join('\n'));
     assert.equal(said[0], `  fetching keys/${CIRCUIT}.prover (11 MB), once, from ${ACCOUNT_BUILD}`);
     assert.match(said[1] ?? '', new RegExp(`^  fetched keys/${CIRCUIT}\\.prover in \\d+\\.\\d s$`));
@@ -293,14 +294,14 @@ describe("midnight-js's provider over the cache", () => {
   });
 });
 
-// Where every party's proofs find their artefacts, as the profile module
-// settles it from the environment the first time a party proves.
+// Where every party's proofs find their artefacts, as the repository's
+// profile settles it from the environment when its context is first built.
 const artefactsWith = (env: Record<string, string>): Promise<{ readonly artefacts?: string; readonly refusal?: string }> => {
   const environment: NodeJS.ProcessEnv = { ...process.env };
   delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
   delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE;
   Object.assign(environment, env);
-  const script = `import(${JSON.stringify(PROFILE)}).then(({ artefacts }) => { const settled = artefacts(); console.log(typeof settled === 'string' ? settled : settled.directory); }).catch((error) => { console.error(error.message); process.exit(1); })`;
+  const script = `import(${JSON.stringify(PROFILE)}).then(({ benchContext }) => { const settled = benchContext().artefacts; console.log(typeof settled === 'string' ? settled : settled.directory); }).catch((error) => { console.error(error.message); process.exit(1); })`;
   return new Promise((resolve) => {
     execFile(process.execPath, ['--input-type=module', '-e', script], { env: environment, encoding: 'utf8' }, (error, stdout, stderr) =>
       resolve(error === null ? { artefacts: stdout.trim() } : { refusal: stderr.trim() }),
@@ -326,11 +327,11 @@ describe('the artefacts a profile proves with', () => {
     assert.match((await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() })).refusal ?? '', /needs MIDNIGHT_ACCOUNT_ARTEFACTS_DIR/);
   });
 
-  it('are not settled on import: a caller with paths of its own loads the agent session whatever the environment', async () => {
+  it('are not the SDK\'s concern: its agent session loads whatever the environment', async () => {
     const environment: NodeJS.ProcessEnv = { ...process.env, MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() };
     delete environment.MIDNIGHT_ACCOUNT_ARTEFACTS_DIR;
     const agent = fileURLToPath(new URL('../src/agent.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(agent)}); console.log(typeof m.openAgentWith)`], { env: environment, encoding: 'utf8' });
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', `const m = await import(${JSON.stringify(agent)}); console.log(typeof m.openAgentSession)`], { env: environment, encoding: 'utf8' });
     assert.equal(stdout.trim(), 'function');
   });
 });

@@ -35,9 +35,9 @@ delete process.env.BENCH_PROFILE;
 process.chdir(stores);
 
 const { DRIVER_VERSION, accountOnRecord, deployOver, unlandedDeploy } = await import('../driver.ts');
-const { DEPLOY_TTL_MS } = await import('../scripts/deploy.ts');
-const { LOCALNET } = await import('../src/localnet.ts');
-const { OWNER_RECORD } = await import('../src/session.ts');
+const { DEPLOY_TTL_MS } = await import('../src/deploy.ts');
+const { LOCALNET } = await import('../app/localnet.ts');
+const OWNER_RECORD = join(records, 'owner.json');
 
 after(async () => {
   await new Promise((resolve) => indexer.close(resolve));

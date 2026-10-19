@@ -11,7 +11,7 @@ import { unwrapV9 } from '@midnight-ntwrk/midnight-js-types';
 import { compiledAccount } from '../src/account.ts';
 import { queryIndexer } from '../src/indexer.ts';
 import { PRIVATE_STATE_ID } from '../src/providers.ts';
-import { openSession } from '../src/seedWallets.ts';
+import { openSession } from '../app/seedWallets.ts';
 
 const NIGHT = new Uint8Array(32);
 
@@ -26,7 +26,7 @@ try {
     privateStateId: PRIVATE_STATE_ID,
   });
   // The parameters the node applies: the indexer serves each block's.
-  const data = await queryIndexer<{ readonly block: { readonly height: number; readonly ledgerParameters: string } }>('{ block { height ledgerParameters } }');
+  const data = await queryIndexer<{ readonly block: { readonly height: number; readonly ledgerParameters: string } }>(session.context.network, '{ block { height ledgerParameters } }');
   const onChain = LedgerParameters.deserialize(Buffer.from(data.block.ledgerParameters, 'hex'));
   const initial = LedgerParameters.initialParameters();
   console.log(`on-chain parameters at block ${data.block.height} equal the initial ones: ${Buffer.from(onChain.serialize()).equals(Buffer.from(initial.serialize()))}`);

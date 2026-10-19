@@ -4,8 +4,13 @@
 // against the grant record, and rebuilds its scope. The off-chain fallback
 // carries the same sealed message and is read the same way.
 
-import { type Bytes32, type GrantScope, openMailbox, verifyMailboxMessage } from '@kuiralabs/midnight-account';
+import { type Bytes32, type GrantScope, type SealedResponse, openMailbox, verifyMailboxMessage } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
+
+// The owner's sealed response to a grant, as it travels off chain (a link or
+// a QR code) when the agent cannot read it from the mailbox, with the slot
+// it was issued at.
+export type IssuedResponse = SealedResponse & { readonly slot: number };
 
 // Appends a sealed message to the account's inbox, one gated `append_inbox`
 // (the owner session's call) per part, in order.

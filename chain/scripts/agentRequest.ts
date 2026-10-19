@@ -8,9 +8,9 @@
 // The grantee key's arm is fixed when the vault is created.
 
 import { ARMS, fromHex, grantRequestLink, hexOf } from '@kuiralabs/midnight-account';
-import { requestGrant, writeGrantRequest } from '../src/agent.ts';
-import { MERCHANT_SEED } from '../src/localnet.ts';
-import { shieldedAddressOf } from '../src/seedWallets.ts';
+import { requestGrant, writeGrantRequest } from '../app/benchAgent.ts';
+import { MERCHANT_SEED } from '../app/localnet.ts';
+import { shieldedAddressOf } from '../app/seedWallets.ts';
 
 // The bench agent's origin: a domain Kuira Labs controls, with a label of its
 // own so its grants never share an origin with midnight-mandate's.

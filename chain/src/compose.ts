@@ -34,7 +34,8 @@ import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-ac
 import { ledger } from '../managed/Account/contract/index.js';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
-import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type ProviderPaths, accountProviders } from './providers.ts';
+import type { AccountContext } from './context.ts';
+import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 
 const CLAIM_CIRCUIT = 'deposit_shielded';
 
@@ -43,8 +44,8 @@ export type UnprovenCall = { readonly circuitId: AccountCircuitId; readonly unpr
 // Providers for the payee's call, over the payer's wallet. The claim reads no
 // private state, so the payee's store (its own, never the payer's) starts, and
 // stays, empty.
-export const payeeProviders = async (wallet: FeeWallet, payee: string, paths: ProviderPaths): Promise<AccountProviders> => {
-  const providers = accountProviders(wallet, paths);
+export const payeeProviders = async (context: AccountContext, wallet: FeeWallet, payee: string, location: PrivateStateLocation): Promise<AccountProviders> => {
+  const providers = accountProviders(context, wallet, location);
   providers.privateStateProvider.setContractAddress(payee);
   await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
   return providers;

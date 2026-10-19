@@ -2,9 +2,9 @@
 // owner's fee wallet, which holds shielded Night; anyone may deposit.
 
 import { hexOf } from '@kuiralabs/midnight-account';
-import { timed } from '../src/connect.ts';
+import { timed } from '../app/timed.ts';
 import { depositShielded } from '../src/deposit.ts';
-import { openSession } from '../src/seedWallets.ts';
+import { openSession } from '../app/seedWallets.ts';
 
 const VALUE = 2_000_000n;
 

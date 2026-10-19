@@ -7,8 +7,8 @@
 
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { contractCoinCommitment, transactionOutputs } from '../src/coins.ts';
-import { timed } from '../src/connect.ts';
-import { openAgent } from '../src/seedWallets.ts';
+import { timed } from '../app/timed.ts';
+import { openAgent } from '../app/seedWallets.ts';
 
 const AMOUNT = 250_000n;
 
@@ -31,7 +31,7 @@ try {
     agent.payContract(coin, payee, AMOUNT),
   );
   console.log(`  tx ${finalized.txHash}, block ${finalized.blockHeight}; spent under the grant: ${agent.spent()}`);
-  const outputs = await transactionOutputs(finalized.txHash);
+  const outputs = await transactionOutputs(agent.context.network, finalized.txHash);
   const received = outputs.get(contractCoinCommitment(sent, fromHex(payee, 32)));
   if (received === undefined || received.contract !== payee) throw new Error('the ledger created no coin for the payee');
   console.log(`  the payee's coin of ${AMOUNT} is at mt_index ${received.mtIndex}`);

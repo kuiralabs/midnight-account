@@ -2,8 +2,8 @@
 // account, and withdraws part of it back to the genesis wallet under a device
 // signature, each a proven transaction on the localnet.
 
-import { timed } from '../src/connect.ts';
-import { openSession } from '../src/seedWallets.ts';
+import { timed } from '../app/timed.ts';
+import { openSession } from '../app/seedWallets.ts';
 
 // Night, the native unshielded token, is the all-zero color.
 const NIGHT = new Uint8Array(32);

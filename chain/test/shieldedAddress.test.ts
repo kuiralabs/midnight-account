@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { MidnightBech32m, ShieldedAddress, ShieldedCoinPublicKey, ShieldedEncryptionPublicKey } from '@midnightntwrk/wallet-sdk/address-format';
 import { hexOf } from '@kuiralabs/midnight-account';
-import { parseShieldedAddress } from '../src/connect.ts';
-import { MERCHANT_SEED, NETWORK_ID } from '../src/localnet.ts';
-import { shieldedAddressOf } from '../src/seedWallets.ts';
+import { parseShieldedAddress } from '../src/addresses.ts';
+import { MERCHANT_SEED, NETWORK_ID } from '../app/localnet.ts';
+import { shieldedAddressOf } from '../app/seedWallets.ts';
 
 const merchant = shieldedAddressOf(MERCHANT_SEED);
 const written = (networkId: string): string =>

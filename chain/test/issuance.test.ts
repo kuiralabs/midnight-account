@@ -6,7 +6,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ISSUE_WINDOW_SECONDS, type RosterEntry, issueCouldStillLand, revocationTarget } from '../src/issuance.ts';
+import { ISSUE_WINDOW_SECONDS, issueCouldStillLand, revocationTarget } from '../src/issuance.ts';
+import type { RosterEntry } from '../src/ownerStore.ts';
 
 const STARTED = 1_790_000_000;
 

@@ -1,35 +1,32 @@
 // The account's code over a wallet it did not build: the providers, the
 // owner's session and the deploy take whoever balances and submits, and keep
-// the owner's records where the caller says.
-//
-// The records directory is read when src/profile.ts loads, so this file names
-// one before importing anything that reaches it.
+// the owner's records in the store the application gives.
 
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { hexOf, k1PublicKey, k1SecretKey, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
 import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
+import { LOCALNET } from '../app/localnet.ts';
+import { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } from '../src/account.ts';
+import { AccountOnRecordError, bootDeviceOf, deployAccount, freshBootDevice } from '../src/deploy.ts';
+import { JubjubDevice, K256Device } from '../src/device.ts';
+import { directoryOwnerStore } from '../src/directoryStore.ts';
+import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
+import { openSessionOver } from '../src/session.ts';
+import { testContext } from './support.ts';
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
-process.env.MIDNIGHT_ACCOUNT_STATE_DIR = records;
-delete process.env.BENCH_PROFILE;
-// The private-state store is a LevelDB directory under the working directory.
+// testkit-js's providers keep private state in midnight-js's default
+// database under the working directory, which is where every store written
+// before accountProviders existed is; the SDK's providers are told it.
 process.chdir(stores);
-
-const { STATE_DIR, ensureStateDir } = await import('../src/profile.ts');
-const { PRIVATE_STATE_ID, accountProviders } = await import('../src/providers.ts');
-const { OWNER_RECORD, openSessionOver } = await import('../src/session.ts');
-const { JubjubDevice, K256Device } = await import('../src/device.ts');
-const { bootDeviceOf, deployAccount } = await import('../scripts/deploy.ts');
-const { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } = await import('../src/account.ts');
-const { LOCALNET } = await import('../src/localnet.ts');
+const database = join(stores, 'midnight-level-db');
 
 after(() => {
   rmSync(records, { recursive: true, force: true });
@@ -46,34 +43,28 @@ const feeWallet = (coinPublicKey: string): WalletProvider & MidnightProvider => 
 });
 
 const ACCOUNT = 'ab'.repeat(32);
-const PATHS = { store: 'fee-wallet-test', artefacts: ACCOUNT_BUILD };
-
-describe('the records directory', () => {
-  it('is the one MIDNIGHT_ACCOUNT_STATE_DIR names', () => {
-    assert.equal(fileURLToPath(STATE_DIR), `${records}/`);
-    assert.equal(fileURLToPath(OWNER_RECORD), join(records, 'owner.json'));
-  });
-});
+const LOCATION = { database, store: 'fee-wallet-test' };
+const context = testContext();
 
 describe('providers over a wallet the caller brings', () => {
   it('balance and submit through that wallet', () => {
     const wallet = feeWallet('11'.repeat(32));
-    const providers = accountProviders(wallet, PATHS);
+    const providers = accountProviders(context, wallet, LOCATION);
     assert.equal(providers.walletProvider, wallet);
     assert.equal(providers.midnightProvider, wallet);
   });
 
   it('keep a private-state store per wallet: one wallet never reads another\'s', async () => {
-    const first = accountProviders(feeWallet('11'.repeat(32)), PATHS).privateStateProvider;
+    const first = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
     first.setContractAddress(ACCOUNT);
     await first.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     assert.deepEqual(await first.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
-    const again = accountProviders(feeWallet('11'.repeat(32)), PATHS).privateStateProvider;
+    const again = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
     again.setContractAddress(ACCOUNT);
     assert.deepEqual(await again.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
-    const other = accountProviders(feeWallet('22'.repeat(32)), PATHS).privateStateProvider;
+    const other = accountProviders(context, feeWallet('22'.repeat(32)), LOCATION).privateStateProvider;
     other.setContractAddress(ACCOUNT);
     assert.equal(await other.get(PRIVATE_STATE_ID), null);
   });
@@ -84,17 +75,17 @@ describe('a store written before accountProviders built its own providers', () =
   // existing account's coin store and authority key were written through it.
   it('is read back: the private state and the maintenance authority\'s signing key', async () => {
     const wallet = feeWallet('33'.repeat(32));
-    const paths = { store: 'written-by-testkit', artefacts: ACCOUNT_BUILD };
+    const location = { database, store: 'written-by-testkit' };
     const before = initializeMidnightProviders(wallet as unknown as MidnightWalletProvider, LOCALNET, {
-      privateStateStoreName: paths.store,
-      zkConfigPath: paths.artefacts,
+      privateStateStoreName: location.store,
+      zkConfigPath: ACCOUNT_BUILD,
     }).privateStateProvider;
     const signingKey = sampleSigningKey();
     before.setContractAddress(ACCOUNT);
     await before.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     await before.setSigningKey(ACCOUNT, signingKey);
 
-    const now = accountProviders(wallet, paths).privateStateProvider;
+    const now = accountProviders(context, wallet, location).privateStateProvider;
     now.setContractAddress(ACCOUNT);
     assert.deepEqual(await now.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
     assert.deepEqual(await now.getSigningKey(ACCOUNT), signingKey);
@@ -120,13 +111,13 @@ describe('a boot device the caller brings', () => {
 
 describe('with an owner record already there', () => {
   it('a session refuses a connection to another account, and a deploy refuses to replace the record', async () => {
-    ensureStateDir();
-    writeFileSync(OWNER_RECORD, JSON.stringify({ contractAddress: ACCOUNT, deviceArm: 'k1', deviceSk: hexOf(k1SecretKey()), bootSalt: '00'.repeat(32), encryptionSecret: '01'.repeat(32) }));
+    const store = directoryOwnerStore(records);
+    store.writeOwner({ contractAddress: ACCOUNT, deviceArm: 'k1', deviceSk: hexOf(k1SecretKey()), bootSalt: '00'.repeat(32), encryptionSecret: '01'.repeat(32) });
 
     const elsewhere = { address: 'cd'.repeat(32) } as Parameters<typeof openSessionOver>[0];
-    await assert.rejects(openSessionOver(elsewhere), new RegExp(`the connection is to ${'cd'.repeat(32)}, but the owner record is for ${ACCOUNT}`));
+    await assert.rejects(openSessionOver(elsewhere, store), new RegExp(`the connection is to ${'cd'.repeat(32)}, but the owner record is for ${ACCOUNT}`));
 
-    const providers = accountProviders(feeWallet('11'.repeat(32)), PATHS);
-    await assert.rejects(deployAccount(providers, 'k1'), /owner\.json exists: deploy another account/);
+    const providers = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION);
+    await assert.rejects(deployAccount(context, providers, store, freshBootDevice('k1')), AccountOnRecordError);
   });
 });

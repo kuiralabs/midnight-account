@@ -1,12 +1,12 @@
-// The local ledger-9 network of infra/docker-compose.yml: every endpoint the
-// on-chain code uses, in one place. Hosts and ports can be overridden for a
+// The local ledger-9 network of infra/docker-compose.yml, as the repository's
+// scripts reach it: every endpoint in one place. Hosts and ports can be overridden for a
 // network run elsewhere, and a caller with its own endpoints (another wallet's
 // tools, say) gives each as a URL: MIDNIGHT_ACCOUNT_NODE_URL,
 // MIDNIGHT_ACCOUNT_INDEXER_URL (the GraphQL endpoint) and
 // MIDNIGHT_ACCOUNT_PROOF_SERVER_URL, all http(s).
 
-import { setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import type { NetworkId } from '@midnightntwrk/wallet-sdk';
+import { type Network, networkOf } from '../src/context.ts';
 
 const HOST = process.env.MIDNIGHT_BENCH_HOST ?? 'localhost';
 const NODE_PORT = process.env.MIDNIGHT_BENCH_NODE_PORT ?? '9944';
@@ -16,10 +16,9 @@ const PROOF_SERVER_PORT = process.env.MIDNIGHT_BENCH_PROOF_SERVER_PORT ?? '6300'
 // The indexer's GraphQL API, version 4.
 const INDEXER_API_PATH = '/api/v4/graphql';
 
-// A dev-preset chain is `undeployed`. midnight-js reads it from process-wide
-// state, so importing this module sets it.
+// A dev-preset chain is `undeployed`. The context built for it sets the id
+// midnight-js reads (src/context.ts).
 export const NETWORK_ID = 'undeployed';
-setNetworkId(NETWORK_ID);
 
 // The dev preset's genesis wallet, funded with Night (wallet SDK docs
 // snippets). It pays the fees of the deploy and of the owner's calls.
@@ -48,10 +47,13 @@ const NODE = urlFromEnvironment('MIDNIGHT_ACCOUNT_NODE_URL') ?? `http://${HOST}:
 const INDEXER = urlFromEnvironment('MIDNIGHT_ACCOUNT_INDEXER_URL') ?? `http://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}`;
 const PROOF_SERVER = urlFromEnvironment('MIDNIGHT_ACCOUNT_PROOF_SERVER_URL') ?? `http://${HOST}:${PROOF_SERVER_PORT}`;
 
+// The local network as the SDK takes it.
+export const LOCALNET_NETWORK: Network = networkOf({ networkId: NETWORK_ID, node: NODE, indexer: INDEXER, proofServer: PROOF_SERVER });
+
 // A network's endpoints, in the shape testkit-js's wallet takes them (its
 // EnvironmentConfiguration), so the repository's seed wallets are built from
-// it as it is, without a client's code depending on testkit-js.
-export type Network = {
+// it as it is.
+export type TestkitNetwork = {
   readonly networkId: string;
   readonly walletNetworkId: NetworkId.NetworkId;
   readonly node: string;
@@ -62,7 +64,7 @@ export type Network = {
   readonly faucet: string | undefined;
 };
 
-export const LOCALNET: Network = {
+export const LOCALNET: TestkitNetwork = {
   networkId: NETWORK_ID,
   walletNetworkId: NETWORK_ID,
   node: NODE,
