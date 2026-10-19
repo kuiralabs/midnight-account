@@ -1,6 +1,7 @@
-// The owner entry point: deploying the account, the owner's session over a
-// fee wallet and the owner's device, issuing and revoking grants, and the
-// ports the owner's records and device are kept through.
+// The owner entry point: deploying the account, the owner's view of it
+// without a wallet, the owner's session over a fee wallet and the owner's
+// device, issuing and revoking grants, and the ports the owner's records and
+// device are kept through.
 
 export { type Connection, connectOver } from '../connect.ts';
 export { type FeeWallet, type PrivateStateLocation } from '../providers.ts';
@@ -14,6 +15,7 @@ export {
   unlandedDeploy,
 } from '../deploy.ts';
 export { type ResponseCourier, type Session, type SessionOptions, openSessionOver, ownerRecordOf } from '../session.ts';
+export { type OwnerView, readOwnerView } from '../ownerView.ts';
 export {
   type GrantLimits,
   type Revocation,
@@ -34,3 +36,6 @@ export { type DirectoryDeviceKeys, type DirectoryStoreOptions, directoryDeviceKe
 export { type IssuedResponse } from '../mailbox.ts';
 export { type DiscoveredCoin, changeCoinOf, sentCoinOf, transactionOutputs } from '../coins.ts';
 export { type UnprovenCall, payeeProviders, submitComposed, withClaim } from '../compose.ts';
+// The grant request an agent sends, read from its link, and the owner's
+// response as the link a QR code carries (the library's messages).
+export { type GrantRequest, grantRequestFromLink, sealedResponseLink } from '@kuiralabs/midnight-account';

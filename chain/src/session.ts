@@ -35,7 +35,7 @@ const matchChain = (record: OwnerRecord, onChainKey: string): OwnerRecord | unde
 
 // Newest first: the current secret, then the retired ones, then any pending
 // that never landed (no entry can be sealed to those, but none is dropped).
-const ownerSecrets = (record: OwnerRecord): readonly Bytes32[] =>
+export const ownerSecretsOf = (record: OwnerRecord): readonly Bytes32[] =>
   [record.encryptionSecret, ...(record.retiredEncryptionSecrets ?? []), ...(record.pendingEncryptionSecrets ?? [])].map((secret) => fromHex(secret, 32));
 
 export type Session = Awaited<ReturnType<typeof openSessionOver<Connection>>>;
@@ -82,7 +82,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
 
   // MIP-0012 section 6.5: the inbox walk, into the store the witness reads.
   const refreshCoins = async (): Promise<readonly DiscoveredCoin[]> => {
-    const coins = walkInbox(await readLedger(), ownerSecrets(owner), self, await readAccountZswap(connection.context.network, connection.address));
+    const coins = walkInbox(await readLedger(), ownerSecretsOf(owner), self, await readAccountZswap(connection.context.network, connection.address));
     await providers.privateStateProvider.set(PRIVATE_STATE_ID, coinStore(coins));
     return coins;
   };
@@ -100,7 +100,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     const pending = (owner.pendingChanges ?? []).map(changeFromJson);
     if (pending.length === 0) return 0;
     const zswap = await readAccountZswap(connection.context.network, connection.address);
-    const described = new Set(walkInbox(await readLedger(), ownerSecrets(owner), self, zswap).map((coin) => contractCoinCommitment(coin, self)));
+    const described = new Set(walkInbox(await readLedger(), ownerSecretsOf(owner), self, zswap).map((coin) => contractCoinCommitment(coin, self)));
     let backfilled = 0;
     for (const change of pending) {
       const commitment = contractCoinCommitment(change, self);

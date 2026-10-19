@@ -16,3 +16,5 @@ export {
 export { type Grantee, JubjubGrantee, K256Grantee, freshGrantee, granteeFromSecret } from '../grantee.ts';
 export { type IssuedResponse } from '../mailbox.ts';
 export { type DiscoveredCoin } from '../coins.ts';
+// The grant request as the link the owner is given (the library's messages).
+export { type GrantRequest, grantRequestLink } from '@kuiralabs/midnight-account';
