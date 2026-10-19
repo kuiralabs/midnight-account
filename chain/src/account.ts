@@ -10,7 +10,8 @@ import { Contract, type Ledger } from '../managed/Account/contract/index.js';
 // This package's compiled contract, in compactc's output layout. In the repo
 // it is the whole build, proving keys and ZKIR included; built for a client,
 // it holds only the contract and its manifest, and the client brings the keys
-// (ProviderPaths in providers.ts).
+// (the context's artefact source, src/context.ts, and the cache of
+// src/artefacts.ts).
 export const ACCOUNT_BUILD = fileURLToPath(new URL('../managed/Account', import.meta.url));
 
 export type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
@@ -25,6 +26,9 @@ export type AccountCircuitId = ContractTypes.ProvableCircuitId<Contract<AccountP
 export type AccountCircuitArguments<K extends AccountCircuitId> = ContractTypes.CircuitParameters<Contract<AccountPrivateState>, K>;
 
 export const EMPTY_PRIVATE_STATE: AccountPrivateState = { coins: {} };
+
+// Night, the native token: the all-zero color.
+export const NIGHT: Uint8Array = new Uint8Array(32);
 
 const witnesses = {
   held_coin: ({ privateState }: WitnessContext<Ledger, AccountPrivateState>, color: Uint8Array): [AccountPrivateState, StoredCoin] => {

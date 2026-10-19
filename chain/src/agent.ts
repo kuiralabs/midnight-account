@@ -109,7 +109,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
   const { grantee, readSecret } = identity;
   const self: Bytes32 = fromHex(identity.account, 32);
   const grantId = grantIdFor(self, grantee.key, identity.clientId, slot);
-  const { account, providers, readLedger } = connection;
+  const { providers, readLedger } = connection;
 
   // What the agent knows of its grant: from the grant mailbox on chain when
   // a current message is there, else from the response that came off chain,

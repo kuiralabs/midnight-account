@@ -11,8 +11,8 @@ import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { changeCoinOf } from '../src/coins.ts';
 import { timed } from '../app/timed.ts';
 import { openSession } from '../app/seedWallets.ts';
+import { NIGHT } from '../src/account.ts';
 
-const NIGHT = new Uint8Array(32);
 const WITHDRAWAL = 500_000n;
 
 const session = await openSession();

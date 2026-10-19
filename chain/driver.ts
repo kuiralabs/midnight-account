@@ -1,9 +1,11 @@
 // The owner's side of the account for a program that drives it with a wallet
 // of its own (another wallet's command line, say): deploy the account, and run
-// the owner's commands, with that wallet paying. It is the one module such a
-// caller imports, so the rest of this package can change underneath it.
+// the owner's commands, with that wallet paying. It is part of this
+// repository's application side, run from a checkout, and not published: the
+// one module such a caller imports, until it calls the SDK in its own process.
 //
-// The caller sets, before importing this module:
+// The caller sets, before importing this module (app/profile.ts and
+// app/localnet.ts read them):
 //   MIDNIGHT_ACCOUNT_STATE_DIR         a directory of its own for the account's records
 //   MIDNIGHT_ACCOUNT_NODE_URL          the node, http(s)
 //   MIDNIGHT_ACCOUNT_INDEXER_URL       the indexer's GraphQL endpoint, http(s)
@@ -14,10 +16,10 @@
 //                                      published package, which carries none (src/artefacts.ts)
 //   MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE  optional: where they are fetched from, this build's
 //                                      release by default
-// and leaves BENCH_PROFILE unset: it would put the records in a subdirectory
-// of MIDNIGHT_ACCOUNT_STATE_DIR, under stores of another name (src/profile.ts).
-// and runs with the working directory where the private-state stores should
-// live (they are LevelDB directories under it).
+// It leaves BENCH_PROFILE unset, which would put the records in a
+// subdirectory of MIDNIGHT_ACCOUNT_STATE_DIR under stores of another name, and
+// runs with the working directory where the private-state stores should live
+// (one LevelDB directory under it).
 
 import type { Arm } from '@kuiralabs/midnight-account';
 import { OWNER_KEYS, OWNER_LOCATION, OWNER_STORE, benchContext, ownerDevice } from './app/profile.ts';

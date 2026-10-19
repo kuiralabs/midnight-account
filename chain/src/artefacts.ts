@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import { type ProverKey, type VerifierKey, type ZKIR, ZKConfigProvider } from '@midnight-ntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from './account.ts';
-import type { ProgressListener } from './progress.ts';
+import { type ProgressListener, ignoreProgress } from './progress.ts';
 import { systemClock } from './context.ts';
 import { shownUrl } from './urls.ts';
 
@@ -211,7 +211,7 @@ export type ArtefactCacheOptions = {
 // The cache for this build under `root` (its own directory there, named by the
 // build's id, so two builds' files never mix): the manifest is placed in it,
 // and what a killed fetch left is removed.
-export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS, progress = () => {} }: ArtefactCacheOptions = {}): ArtefactCache => {
+export const artefactCache = (root: string, { source = BUILD_RELEASE, stallMs = FETCH_STALL_MS, progress = ignoreProgress }: ArtefactCacheOptions = {}): ArtefactCache => {
   if (!isAbsolute(root)) throw new Error(`the proving artefacts' cache must be an absolute path, not ${JSON.stringify(root)}`);
   const from = sourceOf(source);
   const directory = join(root, ACCOUNT_BUILD_ID);

@@ -1,5 +1,5 @@
 // The owner's command line for the account recorded in the profile
-// (src/profile.ts): what the account holds, its grants, and issuing and
+// (app/profile.ts): what the account holds, its grants, and issuing and
 // revoking them. It follows midnight-wallet-cli's conventions: arguments
 // parsed by hand, `--json` for machine output, and stable exit codes.
 //
@@ -78,8 +78,8 @@ const limitsFrom = (flags: Flags): GrantLimits => {
   };
 };
 
-// Where a command's result goes. Progress (timings, the roster's steps) is
-// logged apart from it, by the code that does the work.
+// Where a command's result goes. Progress (timings, the roster's steps) goes
+// apart from it, to the context's progress listener, which the profile prints.
 export type Out = (text: string) => void;
 
 // Writes a result: JSON with `--json`, else one line per entry.

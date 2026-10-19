@@ -15,6 +15,7 @@ import type { ShieldedAddress } from '../src/addresses.ts';
 import { timed } from '../app/timed.ts';
 import { MERCHANT_SEED } from '../app/localnet.ts';
 import { openAgent, shieldedAddressOf } from '../app/seedWallets.ts';
+import { AccountRefusalError } from '../src/errors.ts';
 
 const MAILBOX_ONLY = '--mailbox-only';
 const [slotArgument = '0', ...others] = process.argv.slice(2).filter((argument) => argument !== MAILBOX_ONLY);
@@ -65,7 +66,7 @@ try {
     await agent.spendShielded(await admissibleCoin(agent), merchant, overCap);
     throw new Error(`a payment of ${overCap} over the cap was accepted`);
   } catch (error) {
-    if (!(error instanceof Error) || !/over the cap/.test(error.message)) throw error;
+    if (!(error instanceof AccountRefusalError) || error.assertion !== 'over the cap') throw error;
     console.log(`refused before any proof: ${overCap} more would take the grant to ${agent.spent() + overCap}, over its cap of ${cap}`);
   }
 

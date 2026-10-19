@@ -2,14 +2,14 @@
 // not. The SDK prints nothing: each event is a value, and its wording is
 // the application's, or describeProgress's for one that wants the SDK's.
 
-// The on-chain steps whose duration is reported.
+// The on-chain steps whose duration is reported, each named for its circuit;
+// why a step ran (a retry, the rotation a revocation owes) is its reason.
 export type Step =
   | 'issue-grant'
   | 'revoke-grant'
-  | 'retried-revoke-grant'
   | 'revoke-all-grants'
   | 'rotate-enc-key'
-  | 'append-mailbox';
+  | 'append-inbox';
 
 export type ProgressEvent =
   // A step that landed, and how long it took. A rotation names why it ran;
@@ -40,13 +40,15 @@ export type ProgressEvent =
 
 export type ProgressListener = (event: ProgressEvent) => void;
 
+// The listener that hears nothing: the default wherever none is given.
+export const ignoreProgress: ProgressListener = () => {};
+
 const STEP_NAMES: Readonly<Record<Step, string>> = {
   'issue-grant': 'issue_grant',
   'revoke-grant': 'revoke_grant',
-  'retried-revoke-grant': 'retried revoke_grant',
   'revoke-all-grants': 'revoke_all_grants',
   'rotate-enc-key': 'rotate_enc_key and re-encryption',
-  'append-mailbox': 'grant mailbox: append_inbox',
+  'append-inbox': 'grant mailbox: append_inbox',
 };
 
 const seconds = (value: number): string => `${value.toFixed(1)} s`;

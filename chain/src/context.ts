@@ -6,7 +6,7 @@
 import { isAbsolute } from 'node:path';
 import { getNetworkId, setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import type { ArtefactCache } from './artefacts.ts';
-import type { ProgressListener } from './progress.ts';
+import { type ProgressListener, ignoreProgress } from './progress.ts';
 
 // A network's endpoints. The WebSocket ones follow from the http(s) ones:
 // the node's by scheme, the indexer's by its API's `/ws` path.
@@ -99,9 +99,8 @@ const currentNetworkId = (): string | undefined => {
 // The system's clock: the default wherever the SDK reads the time, and the
 // one that judges a file's age, which the file system stamps by it.
 export const systemClock: Clock = () => new Date();
-const discard: ProgressListener = () => {};
 
-export const accountContext = ({ network, artefacts, clock = systemClock, progress = discard }: ContextOptions): AccountContext => {
+export const accountContext = ({ network, artefacts, clock = systemClock, progress = ignoreProgress }: ContextOptions): AccountContext => {
   if (typeof artefacts === 'string' && !isAbsolute(artefacts)) throw new Error(`the proving artefacts' directory must be an absolute path, not ${JSON.stringify(artefacts)}`);
   const current = currentNetworkId();
   if (current !== undefined && current !== network.networkId) throw new NetworkConflictError(current, network.networkId);

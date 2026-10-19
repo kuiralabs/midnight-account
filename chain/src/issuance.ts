@@ -143,7 +143,7 @@ const openRoster = (session: Session) => {
     const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret() });
     const response: IssuedResponse = { grantId, slot: entry.slot, parts };
     session.courier?.(response);
-    await timedStep(progress, 'append-mailbox', () => appendToMailbox(session.calls.appendInbox, parts), { parts: parts.length });
+    await timedStep(progress, 'append-inbox', () => appendToMailbox(session.calls.appendInbox, parts), { parts: parts.length });
     return response;
   };
 
@@ -246,7 +246,7 @@ const openRoster = (session: Session) => {
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
       if (recordOf(state, entry.grantId)?.active !== true) continue;
       oweRotation('rotate after a retried revocation');
-      await timedStep(progress, 'retried-revoke-grant', () => session.calls.revokeGrant(fromHex(entry.grantId, 32)));
+      await timedStep(progress, 'revoke-grant', () => session.calls.revokeGrant(fromHex(entry.grantId, 32)), { reason: 'retried' });
       state = await session.readLedger();
     }
     if (file.entries.some((entry) => entry.status === 'revoking') && file.rotationOwed === undefined) oweRotation('rotation owed by an interrupted revocation');
@@ -284,9 +284,9 @@ export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot:
 // that were revoked already.
 export type Revocation = { readonly revoked: readonly Bytes32[]; readonly alreadyRevoked: readonly string[] };
 
-
 // Finishes what an interrupted run left, on its own: used before a step whose
-// outcome must not be confounded by a rotation (scripts/inFlight.ts).
+// outcome must not be confounded by a rotation, such as a payment proved
+// before an interrupted revocation and submitted after it.
 export const finishInterrupted = async (session: Session): Promise<void> => openRoster(session).finishInterrupted();
 
 export const issueReadGrant = async (session: Session, request: GrantRequest, terms: ScopeTerms, salt: Bytes32): Promise<IssuedResponse> => {

@@ -3,8 +3,9 @@
 // small HTTP server answering "no contract there", and a proof server that is
 // not there at all, so a deploy fails before anything could be submitted.
 //
-// The endpoints and the records directory are read when the package's modules
-// load, so this file names them before importing anything that reaches them.
+// The endpoints and the records directory are read when the application
+// side's modules load (app/localnet.ts, app/profile.ts), so this file names
+// them before importing anything that reaches them.
 
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';

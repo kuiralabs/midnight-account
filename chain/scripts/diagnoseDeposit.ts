@@ -12,8 +12,8 @@ import { compiledAccount } from '../src/account.ts';
 import { queryIndexer } from '../src/indexer.ts';
 import { PRIVATE_STATE_ID } from '../src/providers.ts';
 import { openSession } from '../app/seedWallets.ts';
+import { NIGHT } from '../src/account.ts';
 
-const NIGHT = new Uint8Array(32);
 
 const session = await openSession();
 try {

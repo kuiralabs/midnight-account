@@ -4,11 +4,9 @@
 
 import { randomBytes } from 'node:crypto';
 import { type SealedCoin, sealInboxEntry } from '@kuiralabs/midnight-account';
+import { NIGHT } from './account.ts';
 import type { Connection } from './connect.ts';
 import { classifying } from './errors.ts';
-
-// Night, the native token, is the all-zero color.
-const NIGHT = new Uint8Array(32);
 
 export const depositShielded = async (connection: Connection, value: bigint) => {
   const coin: SealedCoin = { nonce: new Uint8Array(randomBytes(32)), color: NIGHT, value };

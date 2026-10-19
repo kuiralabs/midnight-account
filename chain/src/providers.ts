@@ -46,7 +46,7 @@ export const accountProviders = ({ network, artefacts }: AccountContext, wallet:
       accountId: storeAccountOf(wallet),
       midnightDbName: database,
     }),
-    publicDataProvider: indexerPublicDataProvider(network.indexer, network.indexerWS),
+    publicDataProvider: indexerPublicDataProvider({ queryURL: network.indexer, subscriptionURL: network.indexerWS }),
     zkConfigProvider,
     proofProvider: httpClientProofProvider(network.proofServer, zkConfigProvider),
     walletProvider: wallet,

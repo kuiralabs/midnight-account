@@ -4,9 +4,8 @@
 
 import { timed } from '../app/timed.ts';
 import { openSession } from '../app/seedWallets.ts';
+import { NIGHT } from '../src/account.ts';
 
-// Night, the native unshielded token, is the all-zero color.
-const NIGHT = new Uint8Array(32);
 const DEPOSIT = 1_000_000n;
 const WITHDRAWAL = 400_000n;
 

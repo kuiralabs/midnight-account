@@ -3,10 +3,8 @@
 // the owner's policy, not the account's: the SDK takes whatever limits it is
 // given.
 
-import type { Bytes32 } from '@kuiralabs/midnight-account';
+import { NIGHT } from '../src/account.ts';
 import type { GrantLimits } from '../src/issuance.ts';
-
-const NIGHT: Bytes32 = new Uint8Array(32);
 const DAY_SECONDS = 24 * 60 * 60;
 
 export const DEFAULT_LIMITS: GrantLimits = { color: NIGHT, perCallCap: 300_000n, cap: 500_000n, maxCoinValue: 2_000_000n, expiresInSeconds: DAY_SECONDS };

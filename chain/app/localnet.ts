@@ -32,16 +32,15 @@ export const AGENT_FEE_SEED = '0000000000000000000000000000000000000000000000000
 // A third, whose shielded coin key is the merchant the agent pays.
 export const MERCHANT_SEED = '0000000000000000000000000000000000000000000000000000000000000003';
 
-// An endpoint given as a URL, without a trailing slash; undefined when not given.
+// An endpoint given as a URL; undefined when not given. The SDK's network
+// checks and normalises it (src/context.ts); this names the variable that
+// was wrong.
 const urlFromEnvironment = (name: string): string | undefined => {
   const value = process.env[name];
   if (value === undefined) return undefined;
   if (!/^https?:\/\//.test(value)) throw new Error(`${name} must be an http(s) URL: ${JSON.stringify(value)}`);
-  return value.replace(/\/+$/, '');
+  return value;
 };
-
-// The WebSocket form of an http(s) URL.
-const webSocketOf = (url: string): string => url.replace(/^http/, 'ws');
 
 const NODE = urlFromEnvironment('MIDNIGHT_ACCOUNT_NODE_URL') ?? `http://${HOST}:${NODE_PORT}`;
 const INDEXER = urlFromEnvironment('MIDNIGHT_ACCOUNT_INDEXER_URL') ?? `http://${HOST}:${INDEXER_PORT}${INDEXER_API_PATH}`;
@@ -64,13 +63,4 @@ export type TestkitNetwork = {
   readonly faucet: string | undefined;
 };
 
-export const LOCALNET: TestkitNetwork = {
-  networkId: NETWORK_ID,
-  walletNetworkId: NETWORK_ID,
-  node: NODE,
-  nodeWS: webSocketOf(NODE),
-  indexer: INDEXER,
-  indexerWS: `${webSocketOf(INDEXER)}/ws`,
-  proofServer: PROOF_SERVER,
-  faucet: undefined,
-};
+export const LOCALNET: TestkitNetwork = { ...LOCALNET_NETWORK, walletNetworkId: NETWORK_ID, faucet: undefined };

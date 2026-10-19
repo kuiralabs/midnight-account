@@ -13,8 +13,8 @@ import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { timed } from '../app/timed.ts';
 import { PAYEE_LOCATION } from '../app/profile.ts';
 import { openSession } from '../app/seedWallets.ts';
+import { NIGHT } from '../src/account.ts';
 
-const NIGHT = new Uint8Array(32);
 const AMOUNT = 250_000n;
 
 const payee = process.argv[2];
