@@ -34,6 +34,7 @@ import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-ac
 import { ledger } from '../managed/Account/contract/index.js';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
+import { classifying } from './errors.ts';
 import type { AccountContext } from './context.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 
@@ -106,5 +107,5 @@ export const withClaim = async (providers: AccountProviders, payee: string, coin
 export const submitComposed = async (providers: AccountProviders, calls: readonly UnprovenCall[]) => {
   const [first] = calls;
   if (first === undefined) throw new Error('nothing to compose');
-  return submitTx(providers, { unprovenTx: first.unprovenTx, circuitId: calls.map((call) => call.circuitId) });
+  return classifying(() => submitTx(providers, { unprovenTx: first.unprovenTx, circuitId: calls.map((call) => call.circuitId) }));
 };

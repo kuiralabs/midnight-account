@@ -76,6 +76,7 @@ export type ContextOptions = {
 // midnight-js keeps one network id for the whole process, so one process can
 // act on one network only.
 export class NetworkConflictError extends Error {
+  override readonly name = 'NetworkConflictError';
   readonly current: string;
   readonly requested: string;
 

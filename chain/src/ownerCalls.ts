@@ -10,6 +10,7 @@ import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import type { UnprovenCall } from './compose.ts';
 import type { Connection } from './connect.ts';
 import { type OwnerDevice, recoverUseCounter, toJubjubPoint } from './device.ts';
+import { classifying } from './errors.ts';
 import { PRIVATE_STATE_ID } from './providers.ts';
 
 export type OwnerCalls = ReturnType<typeof ownerCalls>;
@@ -20,11 +21,12 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
   const resync = async (): Promise<void> => {
     device.useCounter = recoverUseCounter(await readLedger(), self, device.arm, device.pk);
   };
-  // Runs one gated call; the counter is re-read whether or not it landed,
-  // since a call can fail after its guaranteed part consumed the entry.
+  // Runs one gated call, its failure classified; the counter is re-read
+  // whether or not it landed, since a call can fail after its guaranteed part
+  // consumed the entry.
   const gated = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
-      return await run();
+      return await classifying(run);
     } finally {
       await resync();
     }
@@ -35,8 +37,8 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
     // (MIP-0013 section 3); the k1 arm takes the key as its two coordinates.
     activate: async (bootSalt: Bytes32) =>
       device.arm === 'v1'
-        ? account.callTx.activate_initial_device_with_jubjub(toJubjubPoint(device.pk), bootSalt)
-        : account.callTx.activate_initial_device_with_k256(...pointCoordinates(device.pk), bootSalt),
+        ? classifying(() => account.callTx.activate_initial_device_with_jubjub(toJubjubPoint(device.pk), bootSalt))
+        : classifying(() => account.callTx.activate_initial_device_with_k256(...pointCoordinates(device.pk), bootSalt)),
 
     withdrawUnshielded: async (color: Bytes32, amount: bigint, recipient: Bytes32) => {
       const call = { circuit: 'withdraw_unshielded', color, amount, recipient } as const;
@@ -61,7 +63,7 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
     // A shielded payment to another contract, as one call of a composed
     // transaction: the payee's claim must travel with it (src/compose.ts).
     // `landed` re-reads the use counter once the composed transaction is in.
-    unprovenWithdrawShieldedToContract: async (recipient: Bytes32, amount: bigint, coin: HeldCoin): Promise<UnprovenCall & { readonly landed: () => Promise<void> }> => {
+    unprovenWithdrawShieldedToContract: async (recipient: Bytes32, amount: bigint, coin: HeldCoin): Promise<UnprovenCall & { readonly landed: () => Promise<void> }> => classifying(async () => {
       const call = { circuit: 'withdraw_shielded_to_contract', recipient, color: coin.color, amount, coin } as const;
       const nonce = await authNonce();
       const base = { compiledContract: compiledAccount, contractAddress: connection.address, privateStateId: PRIVATE_STATE_ID };
@@ -73,7 +75,7 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
       const args: AccountCircuitArguments<'withdraw_shielded_to_contract_with_k256'> = [{ bytes: recipient }, coin.color, amount, ...device.authorise(self, call, nonce)];
       const unproven = await createUnprovenCallTx(connection.providers, { ...base, circuitId: 'withdraw_shielded_to_contract_with_k256', args });
       return { circuitId: 'withdraw_shielded_to_contract_with_k256', unprovenTx: unproven.private.unprovenTx, landed: resync };
-    },
+    }),
 
     appendInbox: async (entry: Uint8Array) => {
       const call = { circuit: 'append_inbox', entry } as const;

@@ -86,10 +86,7 @@ const hasCode = (error: unknown, code: string): boolean => error instanceof Erro
 
 // A fetch that failed: what midnight-js is told when a file can't be had.
 export class ArtefactFetchError extends Error {
-  constructor(message: string, options?: ErrorOptions) {
-    super(message, options);
-    this.name = 'ArtefactFetchError';
-  }
+  override readonly name = 'ArtefactFetchError';
 }
 
 // The error to report for `error`. midnight-js looks a contract's circuit up

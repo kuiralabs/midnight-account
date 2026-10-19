@@ -319,6 +319,14 @@ describe('the artefacts a profile proves with', () => {
     assert.deepEqual(await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: root, MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: nowhere() }), { artefacts: join(root, ACCOUNT_BUILD_ID) });
   });
 
+  it('report the fetch of a large file, as the cache fills', async () => {
+    const environment: NodeJS.ProcessEnv = { ...process.env, MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: temporaryDirectory('chain-cache-'), MIDNIGHT_ACCOUNT_ARTEFACTS_SOURCE: ACCOUNT_BUILD };
+    const script = `const { benchContext } = await import(${JSON.stringify(PROFILE)}); await benchContext().artefacts.ensure([${JSON.stringify(CIRCUIT)}]);`;
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '-e', script], { env: environment, encoding: 'utf8' });
+    assert.match(stdout, new RegExp(`fetching keys/${CIRCUIT}\\.prover \\(11 MB\\), once, from `));
+    assert.match(stdout, new RegExp(`fetched keys/${CIRCUIT}\\.prover in \\d+\\.\\d s`));
+  });
+
   it('refuse a relative cache directory', async () => {
     assert.match((await artefactsWith({ MIDNIGHT_ACCOUNT_ARTEFACTS_DIR: 'cache' })).refusal ?? '', /must be an absolute path/);
   });

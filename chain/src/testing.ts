@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import type { AgentStore } from './agent.ts';
 import type { OwnerRecord, OwnerStore, Roster } from './ownerStore.ts';
 
 const RECORD: OwnerRecord = {
@@ -79,6 +80,43 @@ export const ownerStoreConformance = (name: string, fresh: () => OwnerStore): vo
       assert.ok(keptAt.length > 0);
       assert.equal(store.readOwner(), undefined);
       assert.equal(store.ownerWrittenAt(), undefined);
+    });
+  });
+};
+
+const INCARNATION = `${'cd'.repeat(32)}@7`;
+const OTHER_INCARNATION = `${'cd'.repeat(32)}@9`;
+
+// `fresh` makes an empty store each time it is called.
+export const agentStoreConformance = (name: string, fresh: () => AgentStore): void => {
+  describe(`${name}, as an agent store`, () => {
+    it('starts an incarnation it has never seen from nothing', () => {
+      assert.deepEqual(fresh().runningSpend(INCARNATION), { spent: 0n, pending: [] });
+    });
+
+    it('reads back the running spend and the pending spends it was given', () => {
+      const store = fresh();
+      store.keepRunningSpend(INCARNATION, { spent: 300_000n, pending: [100_000n, 50_000n] });
+      assert.deepEqual(store.runningSpend(INCARNATION), { spent: 300_000n, pending: [100_000n, 50_000n] });
+    });
+
+    it('replaces an incarnation\'s figure whole', () => {
+      const store = fresh();
+      store.keepRunningSpend(INCARNATION, { spent: 300_000n, pending: [100_000n] });
+      store.keepRunningSpend(INCARNATION, { spent: 400_000n, pending: [] });
+      assert.deepEqual(store.runningSpend(INCARNATION), { spent: 400_000n, pending: [] });
+    });
+
+    it('keeps one incarnation apart from another, so a grant issued again starts from nothing', () => {
+      const store = fresh();
+      store.keepRunningSpend(INCARNATION, { spent: 500_000n, pending: [] });
+      assert.deepEqual(store.runningSpend(OTHER_INCARNATION), { spent: 0n, pending: [] });
+      store.keepRunningSpend(OTHER_INCARNATION, { spent: 1n, pending: [2n] });
+      assert.deepEqual(store.runningSpend(INCARNATION), { spent: 500_000n, pending: [] });
+    });
+
+    it('holds no response that never came off chain', () => {
+      assert.equal(fresh().response(new Uint8Array(32).fill(0xab)), undefined);
     });
   });
 };

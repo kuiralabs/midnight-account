@@ -34,8 +34,8 @@ type OwnerFile = Partial<OwnerRecord> & { readonly deviceArm?: Arm; readonly dev
 
 const readJson = <T>(file: string): T | undefined => (existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : undefined);
 
-// Replaces `file` with `value` durably, readable by its owner alone.
-const replaceFile = (directory: string, file: string, value: unknown): void => {
+// Replaces `file` in `directory` with `value` as JSON, durably, readable by its owner alone.
+export const replaceFile = (directory: string, file: string, value: unknown): void => {
   mkdirSync(directory, { recursive: true, mode: DIRECTORY_MODE });
   const temporary = `${file}${TEMPORARY_SUFFIX}${process.pid}-${randomBytes(TEMPORARY_ID_BYTES).toString('hex')}`;
   try {

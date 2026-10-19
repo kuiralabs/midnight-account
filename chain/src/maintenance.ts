@@ -31,6 +31,7 @@ import {
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId } from './account.ts';
 import type { AccountContext } from './context.ts';
+import { classifying } from './errors.ts';
 import type { AccountProviders } from './providers.ts';
 
 export const UPDATE_BUDGET_BYTES = 25_000;
@@ -84,7 +85,7 @@ const submitUpdate = async (
   const update = new MaintenanceUpdate(address, updatesAt(counter), counter);
   const signed = update.addSignature(AUTHORITY_SIGNATURE_INDEX, signData(signingKey, update.dataToSign));
   const unprovenTx = Transaction.fromParts(network.networkId, undefined, undefined, Intent.new(new Date(clock().getTime() + TTL_MS)).addMaintenanceUpdate(signed));
-  const finalized = await submitTx(providers, { unprovenTx });
+  const finalized = await classifying(() => submitTx(providers, { unprovenTx }));
   if (finalized.status !== SucceedEntirely) throw new Error(`the maintenance update did not succeed entirely: ${finalized.status}`);
 };
 

@@ -56,7 +56,7 @@ export const STATE_DIR = PROFILE === undefined ? STATE_ROOT : new URL(`${PROFILE
 export const stateFile = (name: string): URL => new URL(name, STATE_DIR);
 
 export const ensureStateDir = (): void => {
-  mkdirSync(STATE_DIR, { recursive: true });
+  mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
 };
 
 // The owner's records, and the owner's device beside them, in the profile's directory.

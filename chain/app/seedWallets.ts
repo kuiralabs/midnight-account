@@ -32,7 +32,7 @@ export const connect = async (address: string, walletSeed: string, location: Pri
 
 // Opens a session over `connection`, closing the connection (and stopping its
 // wallet) when the session cannot be opened.
-const openedOver = async <C extends { readonly close: () => Promise<void> }, S>(connection: C, open: (connection: C) => Promise<S>): Promise<S> => {
+export const openedOver = async <C extends { readonly close: () => Promise<void> }, S>(connection: C, open: (connection: C) => Promise<S>): Promise<S> => {
   try {
     return await open(connection);
   } catch (error) {

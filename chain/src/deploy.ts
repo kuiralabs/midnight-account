@@ -29,6 +29,7 @@ import { ACCOUNT_CIRCUITS, type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledA
 import { connectOver } from './connect.ts';
 import { type AccountContext, systemClock } from './context.ts';
 import type { OwnerDevice } from './device.ts';
+import { classifying } from './errors.ts';
 import { insertMissingVerifierKeys } from './maintenance.ts';
 import type { OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
@@ -110,7 +111,7 @@ export const deployAccount = async (context: AccountContext, providers: AccountP
   await providers.privateStateProvider.setSigningKey(address, constructed.private.signingKey);
 
   const startedAt = performance.now();
-  const deployed = await submitTx(providers, { unprovenTx });
+  const deployed = await classifying(() => submitTx(providers, { unprovenTx }));
   if (deployed.status !== SucceedEntirely) throw new Error(`the deploy did not succeed entirely: ${deployed.status}`);
   context.progress({ kind: 'deployed', address, circuits: circuits.length, seconds: (performance.now() - startedAt) / 1000, blockHeight: Number(deployed.blockHeight) });
 

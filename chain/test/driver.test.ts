@@ -125,6 +125,14 @@ describe('deployOver', () => {
     assert.deepEqual(setAsideRecords(), []);
   });
 
+  it('reads no device secret it is given for an account already on record', async () => {
+    clearRecords();
+    writeRecord(10 * 60 * 1000);
+    const { wallet } = idleWallet();
+
+    await assert.rejects(deployOver(wallet, 'not a secret'), new RegExp(`a deploy of ${ACCOUNT} was started and has not landed`));
+  });
+
   it('moves aside a record whose deploy can no longer land, then deploys anew', async () => {
     clearRecords();
     writeRecord(2 * 60 * 60 * 1000);

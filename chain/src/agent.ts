@@ -32,6 +32,7 @@ import type { ShieldedAddress } from './addresses.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
 import type { Connection } from './connect.ts';
+import { classifying } from './errors.ts';
 import type { Grantee } from './grantee.ts';
 import { type IssuedResponse, type MailboxGrant, grantFromMessages, readMailbox } from './mailbox.ts';
 import { PRIVATE_STATE_ID, type PrivateStateLocation } from './providers.ts';
@@ -208,11 +209,11 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
     if (grantee.arm === 'v1') {
       const args: AccountCircuitArguments<'withdraw_shielded_with_grant_jubjub'> = [...head, ...grantee.authorise(self, grant, call, openings)];
       const options = { ...mapped, circuitId: 'withdraw_shielded_with_grant_jubjub' as const, args };
-      return { change, submit: () => submitCallTx(providers, options), unproven: () => createUnprovenCallTx(providers, options) };
+      return { change, submit: () => classifying(() => submitCallTx(providers, options)), unproven: () => classifying(() => createUnprovenCallTx(providers, options)) };
     }
     const args: AccountCircuitArguments<'withdraw_shielded_with_grant_k256'> = [...head, ...grantee.authorise(self, grant, call, openings)];
     const options = { ...mapped, circuitId: 'withdraw_shielded_with_grant_k256' as const, args };
-    return { change, submit: () => submitCallTx(providers, options), unproven: () => createUnprovenCallTx(providers, options) };
+    return { change, submit: () => classifying(() => submitCallTx(providers, options)), unproven: () => classifying(() => createUnprovenCallTx(providers, options)) };
   };
 
   // The contract twin as one call of a composed transaction: the payee's
@@ -221,11 +222,11 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
     const { change, call, head, grant, openings } = await prepareSpend(coin, 'withdraw_shielded_to_contract', payee, amount);
     if (grantee.arm === 'v1') {
       const args: AccountCircuitArguments<'withdraw_shielded_to_contract_with_grant_jubjub'> = [...head, ...grantee.authorise(self, grant, call, openings)];
-      const unproven = await createUnprovenCallTx(providers, { ...base, circuitId: 'withdraw_shielded_to_contract_with_grant_jubjub', args });
+      const unproven = await classifying(() => createUnprovenCallTx(providers, { ...base, circuitId: 'withdraw_shielded_to_contract_with_grant_jubjub', args }));
       return { circuitId: 'withdraw_shielded_to_contract_with_grant_jubjub', unprovenTx: unproven.private.unprovenTx, change };
     }
     const args: AccountCircuitArguments<'withdraw_shielded_to_contract_with_grant_k256'> = [...head, ...grantee.authorise(self, grant, call, openings)];
-    const unproven = await createUnprovenCallTx(providers, { ...base, circuitId: 'withdraw_shielded_to_contract_with_grant_k256', args });
+    const unproven = await classifying(() => createUnprovenCallTx(providers, { ...base, circuitId: 'withdraw_shielded_to_contract_with_grant_k256', args }));
     return { circuitId: 'withdraw_shielded_to_contract_with_grant_k256', unprovenTx: unproven.private.unprovenTx, change };
   };
 
@@ -278,7 +279,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
   const submitProved = async ({ tx, amount }: ProvedSpend) => {
     markPending(amount);
     try {
-      const data = await providers.publicDataProvider.watchForTxData(await providers.midnightProvider.submitTx(tx));
+      const data = await classifying(async () => providers.publicDataProvider.watchForTxData(await providers.midnightProvider.submitTx(tx)));
       if (data.status === SucceedEntirely) recordSpend(amount);
       else await settleSpent();
       return data;

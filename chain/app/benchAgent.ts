@@ -3,7 +3,9 @@
 // state directory. It is the bench's identity and agent store for the SDK's
 // agent session, as a connector keeps its own.
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   type Arm,
   type Bytes32,
@@ -20,6 +22,7 @@ import {
 } from '@kuiralabs/midnight-account';
 import { type AgentIdentity, type AgentStore, grantRequestFor } from '../src/agent.ts';
 import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
+import { replaceFile } from '../src/directoryStore.ts';
 import type { IssuedResponse } from '../src/mailbox.ts';
 import { ensureStateDir, stateFile } from './profile.ts';
 
@@ -33,7 +36,10 @@ export const grantResponseFile = (grantId: Bytes32): URL => stateFile(`grant-res
 //
 // The messages' forms are the library's (src/grants/messages.ts).
 
-export const writeGrantRequest = (request: GrantRequest): void => writeFileSync(GRANT_REQUEST, JSON.stringify(grantRequestToJson(request), null, 2));
+// Each file is replaced durably and is readable by its owner alone (src/directoryStore.ts).
+const write = (file: URL, value: unknown): void => replaceFile(dirname(fileURLToPath(file)), fileURLToPath(file), value);
+
+export const writeGrantRequest = (request: GrantRequest): void => write(GRANT_REQUEST, grantRequestToJson(request));
 
 export const readGrantRequest = (): GrantRequest => grantRequestFromJson(JSON.parse(readFileSync(GRANT_REQUEST, 'utf8')));
 
@@ -43,7 +49,7 @@ type ResponseFileJson = { readonly slot: number; readonly link: string };
 
 // The owner's courier: each sealed response, and each re-seal, as a file the agent reads.
 export const writeGrantResponse = (response: IssuedResponse): void =>
-  writeFileSync(grantResponseFile(response.grantId), JSON.stringify({ slot: response.slot, link: sealedResponseLink(response) } satisfies ResponseFileJson, null, 2));
+  write(grantResponseFile(response.grantId), { slot: response.slot, link: sealedResponseLink(response) } satisfies ResponseFileJson);
 
 // The response file for `grantId`, if there is one in the sealed form. A file
 // in an earlier form is ignored: the mailbox has the response.
@@ -70,7 +76,7 @@ type AgentVault = {
 };
 
 const readVault = (): AgentVault => JSON.parse(readFileSync(AGENT_VAULT, 'utf8'));
-const writeVault = (vault: AgentVault): void => writeFileSync(AGENT_VAULT, JSON.stringify(vault, null, 2), { mode: 0o600 });
+const writeVault = (vault: AgentVault): void => write(AGENT_VAULT, vault);
 
 const identityOf = (vault: AgentVault): AgentIdentity => ({
   account: vault.account,

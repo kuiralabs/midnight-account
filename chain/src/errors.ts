@@ -1,11 +1,9 @@
 // The failures an application can tell apart. The account's own checks are
 // named by the contract's assertion, exactly as Account.compact states it,
-// so an application words a refusal its own way and never matches text
-// itself; the other failures are the SDK's error classes, gathered here.
-
-export { ArtefactFetchError } from './artefacts.ts';
-export { NetworkConflictError } from './context.ts';
-export { AccountOnRecordError, DeployInFlightError } from './deploy.ts';
+// and the node's refusal by its code, so an application words a refusal its
+// own way and never matches text itself. The SDK raises both from its calls;
+// the other failures are the SDK's error classes, gathered in the errors
+// entry point.
 
 // Every assertion of the account contract.
 export const ACCOUNT_ASSERTIONS = [
@@ -55,6 +53,7 @@ export type AccountAssertion = (typeof ACCOUNT_ASSERTIONS)[number];
 // A call the account's own checks refused. It fails as the circuit runs,
 // before a proof exists, so nothing was sent.
 export class AccountRefusalError extends Error {
+  override readonly name = 'AccountRefusalError';
   readonly assertion: AccountAssertion;
 
   constructor(assertion: AccountAssertion, options?: ErrorOptions) {
@@ -63,27 +62,73 @@ export class AccountRefusalError extends Error {
   }
 }
 
-// The longest first, so an assertion that contains another ("over the
-// per-call cap" holds "over the cap") is the one named.
-const LONGEST_FIRST: readonly AccountAssertion[] = [...ACCOUNT_ASSERTIONS].sort((a, b) => b.length - a.length);
+// A transaction the node refused at admission (its `Invalid Transaction`
+// with a custom code), so it never entered a block. 231 is the ledger's
+// OutsideTimeToDismiss (docs/findings/node-time-to-dismiss-unshielded-deposit.md).
+export class NodeRefusalError extends Error {
+  override readonly name = 'NodeRefusalError';
+  readonly code: number;
 
-const messagesOf = (cause: unknown): readonly string[] => {
-  const messages: string[] = [];
-  for (let current = cause, depth = 0; current !== undefined && current !== null && depth < 8; depth++) {
-    messages.push(current instanceof Error ? current.message : String(current));
-    current = current instanceof Error ? current.cause : undefined;
+  constructor(code: number, options?: ErrorOptions) {
+    super(`the node refused the transaction (custom error ${code})`, options);
+    this.code = code;
   }
-  return messages;
+}
+
+// compact-runtime's own form of a failed assertion, raised as its
+// CompactError; recognised by its mark, since a contract module may resolve
+// another copy of the runtime than the one the SDK imports.
+const FAILED_ASSERT = 'failed assert: ';
+const isCompactError = (value: unknown): value is Error => value instanceof Error && (value as { readonly isCompactError?: unknown }).isCompactError === true;
+const ASSERTIONS: ReadonlySet<string> = new Set(ACCOUNT_ASSERTIONS);
+const isAccountAssertion = (text: string): text is AccountAssertion => ASSERTIONS.has(text);
+
+// The node's refusal as the wallet SDK reports it from the node's RPC.
+const NODE_REFUSAL = /\b1010: Invalid Transaction: Custom error: (\d+)\b/;
+
+const CAUSE_DEPTH = 8;
+
+// `cause` and what it wraps, outermost first.
+const causesOf = (cause: unknown): readonly unknown[] => {
+  const chain: unknown[] = [];
+  for (let current = cause; current !== undefined && current !== null && chain.length < CAUSE_DEPTH; current = current instanceof Error ? current.cause : undefined) {
+    chain.push(current);
+  }
+  return chain;
 };
 
-// The account's refusal in `cause`, or undefined when the account's checks
-// are not what failed. midnight-js reports a failed assertion in the
-// message of what it throws, or of what that error wraps.
+// The account's refusal in `cause`: a CompactError of one of the contract's
+// own assertions, there or in what it wraps. Undefined when the account's
+// checks are not what failed.
 export const accountRefusalOf = (cause: unknown): AccountRefusalError | undefined => {
-  if (cause instanceof AccountRefusalError) return cause;
-  for (const message of messagesOf(cause)) {
-    const assertion = LONGEST_FIRST.find((candidate) => message.includes(candidate));
-    if (assertion !== undefined) return new AccountRefusalError(assertion, { cause });
+  for (const error of causesOf(cause)) {
+    if (error instanceof AccountRefusalError) return error;
+    if (!isCompactError(error) || !error.message.startsWith(FAILED_ASSERT)) continue;
+    const assertion = error.message.slice(FAILED_ASSERT.length);
+    if (isAccountAssertion(assertion)) return new AccountRefusalError(assertion, { cause });
   }
   return undefined;
+};
+
+// The node's refusal in `cause`, there or in what it wraps.
+export const nodeRefusalOf = (cause: unknown): NodeRefusalError | undefined => {
+  for (const error of causesOf(cause)) {
+    if (error instanceof NodeRefusalError) return error;
+    const match = error instanceof Error ? NODE_REFUSAL.exec(error.message) : null;
+    if (match?.[1] !== undefined) return new NodeRefusalError(Number(match[1]), { cause });
+  }
+  return undefined;
+};
+
+// What a failed call is, as the SDK raises it: the account's refusal, the
+// node's, or the failure as it came.
+export const classified = (cause: unknown): unknown => accountRefusalOf(cause) ?? nodeRefusalOf(cause) ?? cause;
+
+// Runs `run`, raising its failure classified.
+export const classifying = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    throw classified(error);
+  }
 };
