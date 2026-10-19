@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "A client library for Midnight's account contract (MIP-0012 custody, MIP-0013 device authorisation, Passport's signature-schemes and scoped-grants drafts): the byte recipes, signers, InboxEntry, GrantViewSeal, the grant mailbox, and grant requests, written from the specification text.",
   "license": "Apache-2.0",
