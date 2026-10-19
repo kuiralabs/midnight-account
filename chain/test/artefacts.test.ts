@@ -211,6 +211,11 @@ describe('the artefact cache', () => {
     });
   });
 
+  it('names a source it could not reach without the signature in its query', async () => {
+    const signed = 'http://127.0.0.1:9/release/?X-Amz-Signature=do-not-show';
+    await assert.rejects(artefactCache(temporaryDirectory('chain-cache-'), { ...quietly, source: signed }).ensure([CIRCUIT]), (error: Error) => error instanceof ArtefactFetchError && error.message.includes('http://127.0.0.1:9/release/') && !error.message.includes('do-not-show'));
+  });
+
   it('says a download cut short as one, and keeps nothing', async () => {
     const halved: Handler = (_, response, file) => {
       if (file === undefined) {

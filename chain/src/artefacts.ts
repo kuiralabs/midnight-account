@@ -32,6 +32,7 @@ import { type ProverKey, type VerifierKey, type ZKIR, ZKConfigProvider } from '@
 import { ACCOUNT_BUILD } from './account.ts';
 import type { ProgressListener } from './progress.ts';
 import { systemClock } from './context.ts';
+import { shownUrl } from './urls.ts';
 
 // Where each build's release is: its tag is `build-` and the build's id.
 const ARTEFACT_RELEASES = 'https://github.com/kuiralabs/midnight-account-artifacts/releases/download/';
@@ -326,6 +327,7 @@ const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string
   mkdirSync(dirname(target), { recursive: true });
   const temporary = temporaryPath(target);
   const from = source.kind === 'url' ? urlOf(source.base, name).href : join(source.path, folder, name);
+  const shownFrom = source.kind === 'url' ? shownUrl(from) : from;
   const isSaid = entry.size >= SAID_FROM_BYTES;
   const startedAt = performance.now();
   if (isSaid) progress({ kind: 'artefact-fetching', file: `${folder}/${name}`, megabytes: Math.round(entry.size / BYTES_PER_MB), from: source.kind === 'url' ? source.base.host : source.path });
@@ -340,7 +342,7 @@ const fetchInto = async (source: Source, folder: ArtefactDirectory, name: string
     await placeFile(temporary, target, entry);
   } catch (cause) {
     const remedy = cause instanceof NotThisBuildsFile ? 'Fetch from a source that holds this build' : 'Run the command again to retry; what was fetched before is kept';
-    throw new ArtefactFetchError(`could not fetch the proving artefact ${folder}/${name} from ${from}: ${reasonOf(cause)}. ${remedy}.`, { cause });
+    throw new ArtefactFetchError(`could not fetch the proving artefact ${folder}/${name} from ${shownFrom}: ${reasonOf(cause)}. ${remedy}.`, { cause });
   } finally {
     removeIfThere(temporary);
   }

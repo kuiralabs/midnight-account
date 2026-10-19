@@ -10,7 +10,7 @@ import { after, describe, it } from 'node:test';
 import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import type { FeeWallet } from '../src/providers.ts';
-import { testContext } from './support.ts';
+import { TEST_STORE_PASSWORD, testContext } from './support.ts';
 
 const ACCOUNT = 'ab'.repeat(32);
 const made: string[] = [];
@@ -29,7 +29,7 @@ const wallet = { getCoinPublicKey: () => 'c0'.repeat(32) } as unknown as FeeWall
 describe("the account's private state", () => {
   it('is kept in the database the caller names', async () => {
     const database = join(temporaryDirectory(), 'agent-db');
-    const providers = accountProviders(testContext(), wallet, { store: 'named', database });
+    const providers = accountProviders(testContext(), wallet, { store: 'named', database, password: () => TEST_STORE_PASSWORD });
     providers.privateStateProvider.setContractAddress(ACCOUNT);
     await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     assert.ok(existsSync(database));
@@ -42,7 +42,7 @@ describe("the account's private state", () => {
     const started = process.cwd();
     process.chdir(workingDirectory);
     try {
-      const providers = accountProviders(testContext(), wallet, { store: 'elsewhere', database });
+      const providers = accountProviders(testContext(), wallet, { store: 'elsewhere', database, password: () => TEST_STORE_PASSWORD });
       providers.privateStateProvider.setContractAddress(ACCOUNT);
       await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
       assert.ok(existsSync(database));
@@ -50,5 +50,19 @@ describe("the account's private state", () => {
     } finally {
       process.chdir(started);
     }
+  });
+
+  it('is refused at a relative path, which would depend on the working directory', () => {
+    assert.throws(() => accountProviders(testContext(), wallet, { store: 'relative', database: 'midnight-level-db', password: () => TEST_STORE_PASSWORD }), /must be an absolute path/);
+  });
+
+  it('is encrypted with the password the application gives, and read back only with it', async () => {
+    const database = join(temporaryDirectory(), 'secret-db');
+    const written = accountProviders(testContext(), wallet, { store: 'secret', database, password: () => TEST_STORE_PASSWORD }).privateStateProvider;
+    written.setContractAddress(ACCOUNT);
+    await written.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    const other = accountProviders(testContext(), wallet, { store: 'secret', database, password: () => 'Wb3%nK8&pX5*hJ1!' }).privateStateProvider;
+    other.setContractAddress(ACCOUNT);
+    await assert.rejects(other.get(PRIVATE_STATE_ID));
   });
 });

@@ -3,6 +3,7 @@
 // and the progress listener. Nothing in the SDK has a default endpoint, path
 // or network; an application names them all here.
 
+import { isAbsolute } from 'node:path';
 import { getNetworkId, setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
 import type { ArtefactCache } from './artefacts.ts';
 import type { ProgressListener } from './progress.ts';
@@ -101,6 +102,7 @@ export const systemClock: Clock = () => new Date();
 const discard: ProgressListener = () => {};
 
 export const accountContext = ({ network, artefacts, clock = systemClock, progress = discard }: ContextOptions): AccountContext => {
+  if (typeof artefacts === 'string' && !isAbsolute(artefacts)) throw new Error(`the proving artefacts' directory must be an absolute path, not ${JSON.stringify(artefacts)}`);
   const current = currentNetworkId();
   if (current !== undefined && current !== network.networkId) throw new NetworkConflictError(current, network.networkId);
   setNetworkId(network.networkId);

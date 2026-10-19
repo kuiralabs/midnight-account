@@ -13,7 +13,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { Arm } from '@kuiralabs/midnight-account';
 import { type Clock, systemClock } from './context.ts';
 import { type LocalOwnerDevice, type OwnerDevice, ownerDeviceFromSecret } from './device.ts';
@@ -64,7 +64,15 @@ const deviceFields = ({ deviceArm, deviceSk }: OwnerFile): Pick<OwnerFile, 'devi
 
 export type DirectoryStoreOptions = { readonly clock?: Clock };
 
+// A store's directory is always an absolute path: nothing depends on the
+// working directory.
+const absoluteDirectory = (directory: string): string => {
+  if (!isAbsolute(directory)) throw new Error(`a store's directory must be an absolute path, not ${JSON.stringify(directory)}`);
+  return directory;
+};
+
 export const directoryOwnerStore = (directory: string, { clock = systemClock }: DirectoryStoreOptions = {}): OwnerStore => {
+  absoluteDirectory(directory);
   const ownerFile = join(directory, OWNER_FILE);
   const rosterFile = join(directory, ROSTER_FILE);
   const readOwnerFile = (): OwnerFile | undefined => readJson<OwnerFile>(ownerFile);
@@ -112,6 +120,7 @@ export class DeviceAlreadyKeptError extends Error {
 }
 
 export const directoryDeviceKeys = (directory: string): DirectoryDeviceKeys => {
+  absoluteDirectory(directory);
   const ownerFile = join(directory, OWNER_FILE);
   return {
     read: () => {

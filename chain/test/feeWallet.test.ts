@@ -20,7 +20,7 @@ import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { openSessionOver } from '../src/session.ts';
-import { testContext } from './support.ts';
+import { TEST_STORE_PASSWORD, testContext } from './support.ts';
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
@@ -45,7 +45,10 @@ const feeWallet = (coinPublicKey: string): WalletProvider & MidnightProvider => 
 });
 
 const ACCOUNT = 'ab'.repeat(32);
-const LOCATION = { database, store: 'fee-wallet-test' };
+const LOCATION = { database, store: 'fee-wallet-test', password: () => TEST_STORE_PASSWORD };
+// The password testkit-js encrypted every store with before accountProviders
+// existed, public in its source: such a store is read back with it.
+const TESTKIT_STORE_PASSWORD = 'Answer to the Ultimate Question of Life, the Universe, and Everything!';
 const context = testContext();
 
 describe('providers over a wallet the caller brings', () => {
@@ -77,7 +80,7 @@ describe('a store written before accountProviders built its own providers', () =
   // existing account's coin store and authority key were written through it.
   it('is read back: the private state and the maintenance authority\'s signing key', async () => {
     const wallet = feeWallet('33'.repeat(32));
-    const location = { database, store: 'written-by-testkit' };
+    const location = { database, store: 'written-by-testkit', password: () => TESTKIT_STORE_PASSWORD };
     const before = initializeMidnightProviders(wallet as unknown as MidnightWalletProvider, LOCALNET, {
       privateStateStoreName: location.store,
       zkConfigPath: ACCOUNT_BUILD,

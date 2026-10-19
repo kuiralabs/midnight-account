@@ -16,7 +16,7 @@ import { DeployInFlightError, UnknownRecordAgeError, deployOwnerAccount } from '
 import { freshOwnerDevice } from '../src/device.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';
 import type { OwnerStore } from '../src/ownerStore.ts';
-import { testContext } from './support.ts';
+import { TEST_STORE_PASSWORD, testContext } from './support.ts';
 
 const indexer: Server = createServer((_, response) => {
   response.setHeader('content-type', 'application/json');
@@ -49,7 +49,7 @@ const idleWallet: WalletProvider & MidnightProvider = {
 
 const deployWith = (store: OwnerStore, clock?: () => Date) => {
   const directory = freshDirectory();
-  return deployOwnerAccount(testContext({ indexer: indexerUrl }, clock === undefined ? {} : { clock }), idleWallet, store, { database: join(directory, 'db'), store: 'deploy-records' }, () =>
+  return deployOwnerAccount(testContext({ indexer: indexerUrl }, clock === undefined ? {} : { clock }), idleWallet, store, { database: join(directory, 'db'), store: 'deploy-records', password: () => TEST_STORE_PASSWORD }, () =>
     freshOwnerDevice('k1'),
   );
 };

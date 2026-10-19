@@ -19,7 +19,7 @@
 // package's manifest (src/artefacts.ts).
 
 import { existsSync, mkdirSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ACCOUNT_BUILD } from '../src/account.ts';
 import { artefactCache } from '../src/artefacts.ts';
@@ -70,10 +70,17 @@ const printProgress: ProgressListener = (event) => console.log(describeProgress(
 const profileStore = (base: string): string => (PROFILE === undefined ? base : `${base}-${PROFILE}`);
 
 // Where midnight-js keeps every party's private state: the LevelDB directory
-// it has always used, under the working directory the scripts run in.
-const PRIVATE_STATE_DATABASE = 'midnight-level-db';
+// it has always used, under the working directory the scripts (or the
+// program driving them) run in, readable by its owner alone.
+const PRIVATE_STATE_DATABASE = resolve('midnight-level-db');
 
-const locationFor = (base: string): PrivateStateLocation => ({ database: PRIVATE_STATE_DATABASE, store: profileStore(base) });
+// The password every store so far was encrypted with: testkit-js's own,
+// public in its source and in this one, so it protects nothing a reader of
+// this machine's files cannot read. It stays for the stores that exist, which
+// are read back with it; an application of its own names a secret password.
+const LEGACY_STORE_PASSWORD = 'Answer to the Ultimate Question of Life, the Universe, and Everything!';
+
+const locationFor = (base: string): PrivateStateLocation => ({ database: PRIVATE_STATE_DATABASE, store: profileStore(base), password: () => LEGACY_STORE_PASSWORD });
 export const OWNER_LOCATION = locationFor('midnight-bench-account');
 export const AGENT_LOCATION = locationFor('midnight-bench-agent');
 export const PAYEE_LOCATION = locationFor('midnight-bench-payee');
@@ -96,9 +103,16 @@ const artefactsFromEnvironment = (): ArtefactSource => {
 
 // The context the scripts act in: the local network, the artefacts above,
 // and the SDK's progress printed. Built the first time a script needs it, so
-// a module that only names the profile's paths needs no artefacts.
+// a module that only names the profile's paths needs no artefacts; the
+// private-state database is made then too, readable by its owner alone.
 let context: AccountContext | undefined;
-export const benchContext = (): AccountContext => (context ??= accountContext({ network: LOCALNET_NETWORK, artefacts: artefactsFromEnvironment(), progress: printProgress }));
+export const benchContext = (): AccountContext => {
+  if (context === undefined) {
+    mkdirSync(PRIVATE_STATE_DATABASE, { recursive: true, mode: 0o700 });
+    context = accountContext({ network: LOCALNET_NETWORK, artefacts: artefactsFromEnvironment(), progress: printProgress });
+  }
+  return context;
+};
 
 // The owner's device, which the profile's records name.
 export const ownerDevice = (): OwnerDevice => {

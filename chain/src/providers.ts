@@ -8,6 +8,7 @@ import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-pri
 import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId, AccountPrivateState } from './account.ts';
+import { isAbsolute } from 'node:path';
 import type { AccountContext } from './context.ts';
 
 export const PRIVATE_STATE_ID = 'account';
@@ -15,11 +16,13 @@ export const PRIVATE_STATE_ID = 'account';
 export type AccountProviders = MidnightProviders<AccountCircuitId, string, AccountPrivateState>;
 
 // Where one party keeps its private state: the LevelDB directory midnight-js
-// keeps it in, and the store's name within it. The application always names
-// both; nothing lands under the working directory by default. The proving
-// artefacts come from the context, and midnight-js checks every file against
-// the build's manifest as it reads it.
-export type PrivateStateLocation = { readonly database: string; readonly store: string };
+// keeps it in (an absolute path), the store's name within it, and the
+// password the store is encrypted with, which midnight-js holds to its
+// strength policy. The application names all three: nothing lands under the
+// working directory, and no password is the SDK's. The proving artefacts come
+// from the context, and midnight-js checks every file against the build's
+// manifest as it reads it.
+export type PrivateStateLocation = { readonly database: string; readonly store: string; readonly password: () => string | Promise<string> };
 
 // Whoever balances a transaction, pays its fees and submits it. The testkit's
 // wallet over a genesis seed is one; any wallet that offers midnight-js's two
@@ -27,23 +30,19 @@ export type PrivateStateLocation = { readonly database: string; readonly store: 
 // account's code runs unchanged whoever pays.
 export type FeeWallet = WalletProvider & MidnightProvider;
 
-// The password the store was first encrypted with, by testkit-js's
-// initializeMidnightProviders. It must not change: an account's coin store and
-// its maintenance authority's key are read back with it.
-const STORE_PASSWORD = 'Answer to the Ultimate Question of Life, the Universe, and Everything!';
-
 // The store is scoped to the wallet, by its coin public key, exactly as
 // testkit-js scopes it (the bytes of the key's hex text), so stores written
 // before this function existed are still found.
 const storeAccountOf = (wallet: FeeWallet): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
 
-export const accountProviders = ({ network, artefacts }: AccountContext, wallet: FeeWallet, { database, store }: PrivateStateLocation): AccountProviders => {
+export const accountProviders = ({ network, artefacts }: AccountContext, wallet: FeeWallet, { database, store, password }: PrivateStateLocation): AccountProviders => {
+  if (!isAbsolute(database)) throw new Error(`the private-state database must be an absolute path, not ${JSON.stringify(database)}`);
   const zkConfigProvider = typeof artefacts === 'string' ? new NodeZkConfigProvider<AccountCircuitId>(artefacts) : artefacts.provider<AccountCircuitId>();
   return {
     privateStateProvider: levelPrivateStateProvider({
       privateStateStoreName: store,
       signingKeyStoreName: `${store}-signing-keys`,
-      privateStoragePasswordProvider: () => STORE_PASSWORD,
+      privateStoragePasswordProvider: password,
       accountId: storeAccountOf(wallet),
       midnightDbName: database,
     }),

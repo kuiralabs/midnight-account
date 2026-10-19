@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { CompactError } from '@midnight-ntwrk/compact-runtime';
+import { RunningSpendMismatchError } from '../src/agent.ts';
 import { ACCOUNT_ASSERTIONS, AccountRefusalError, NodeRefusalError, accountRefusalOf, classifying, nodeRefusalOf } from '../src/errors.ts';
 
 const CONTRACT = new URL('../../account/contract/Account.compact', import.meta.url);
@@ -94,5 +95,14 @@ describe('a call the SDK makes', () => {
       }),
       (error: unknown) => error === unreachable,
     );
+  });
+});
+
+describe("an agent's running spend its store and the chain disagree on", () => {
+  it('is a property of the failure, never part of its message', () => {
+    const mismatch = new RunningSpendMismatchError(271_828n);
+    assert.equal(mismatch.spent, 271_828n);
+    assert.equal(mismatch.name, 'RunningSpendMismatchError');
+    assert.ok(!mismatch.message.includes('271828'));
   });
 });

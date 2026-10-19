@@ -66,6 +66,20 @@ export type AgentStore = {
   readonly response: (grantId: Bytes32) => IssuedResponse | undefined;
 };
 
+// The running spend the agent's store holds does not open the grant record's
+// spent_commit, so nothing is signed over it. The figure is the agent's own
+// and private (the record commits to it to hide it), so it is a property,
+// never part of the message an application may pass on.
+export class RunningSpendMismatchError extends Error {
+  override readonly name = 'RunningSpendMismatchError';
+  readonly spent: bigint;
+
+  constructor(spent: bigint) {
+    super("the agent's running spend does not open the grant record's spent_commit: its store and the chain disagree");
+    this.spent = spent;
+  }
+}
+
 // The request for a grant at `slot` (section 9), naming whom the grant may
 // pay: one coin key or contract, or any coin key (kind 0).
 export const grantRequestFor = (identity: AgentIdentity, slot: number, payTo: Bytes32, payToKind: PayeeKind): GrantRequest => ({
@@ -167,7 +181,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
     const commitOf = (value: bigint): string => hexOf(sha256(spentCommitPreimage(scope.salt, value)));
     if (commitOf(spent()) === onChain) return;
     const landed = pending().find((amount) => commitOf(spent() + amount) === onChain);
-    if (landed === undefined) throw new Error(`the running spend ${spent()} does not open the record's spent_commit`);
+    if (landed === undefined) throw new RunningSpendMismatchError(spent());
     recordSpend(landed);
   };
   await settleSpent();

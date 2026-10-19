@@ -4,6 +4,7 @@
 // Node's own WebSocket carries the subscription.
 
 import type { Network } from './context.ts';
+import { shownUrl } from './urls.ts';
 
 type GraphQLError = { readonly message: string };
 type GraphQLResponse<T> = { readonly data?: T; readonly errors?: readonly GraphQLError[] };
@@ -52,7 +53,7 @@ export const subscribeIndexer = <T>(network: Network, query: string, variables: 
     };
     armIdle();
     socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'connection_init' })));
-    socket.addEventListener('error', () => settle(new Error(`indexer: the subscription socket to ${network.indexerWS} failed`)));
+    socket.addEventListener('error', () => settle(new Error(`indexer: the subscription socket to ${shownUrl(network.indexerWS)} failed`)));
     socket.addEventListener('close', () => settle(new Error('indexer: the subscription socket closed early')));
     const onMessage = (data: unknown): void => {
       armIdle();

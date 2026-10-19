@@ -97,6 +97,11 @@ describe('the directory store, over the records accounts were made with', () => 
     assert.deepEqual(store.readOwner(), RC10_RECORDS);
   });
 
+  it('is refused at a relative directory, which would depend on the working directory', () => {
+    assert.throws(() => directoryOwnerStore('records'), /must be an absolute path/);
+    assert.throws(() => directoryDeviceKeys('records'), /must be an absolute path/);
+  });
+
   it('creates its directory on first write', () => {
     const directory = join(freshDirectory(), 'records', 'undeployed');
     directoryOwnerStore(directory).writeRoster({ entries: [] });

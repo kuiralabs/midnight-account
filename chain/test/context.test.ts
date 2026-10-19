@@ -45,6 +45,10 @@ describe('the context', () => {
     assert.equal(getNetworkId(), 'undeployed');
   });
 
+  it('refuses proving artefacts at a relative directory', () => {
+    assert.throws(() => accountContext({ network: networkOf(ENDPOINTS), artefacts: 'managed/Account' }), /must be an absolute path/);
+  });
+
   it('reads the system clock and discards progress unless given others', () => {
     const context = accountContext({ network: networkOf(ENDPOINTS), artefacts: ARTEFACTS });
     assert.ok(Math.abs(context.clock().getTime() - Date.now()) < 1000);

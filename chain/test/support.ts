@@ -14,3 +14,6 @@ export const TEST_ENDPOINTS: NetworkEndpoints = {
 
 export const testContext = (overrides: Partial<NetworkEndpoints> = {}, options: Omit<Partial<ContextOptions>, 'network'> = {}): AccountContext =>
   accountContext({ network: networkOf({ ...TEST_ENDPOINTS, ...overrides }), artefacts: ACCOUNT_BUILD, ...options });
+
+// A password midnight-js's strength policy accepts, for stores the tests make.
+export const TEST_STORE_PASSWORD = 'Tq7!vR2#mZ9@wL4$';
