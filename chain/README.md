@@ -64,7 +64,7 @@ refused by the fee computation before any transaction exists: `exceeded block
 limit in transaction fee computation`. The grants draft (section 6.7) measured
 the same.
 
-The deploy (`src/deploy.ts`, which `scripts/deploy.ts` runs) therefore goes in waves:
+The deploy (`src/deploy.ts`) therefore goes in waves:
 1. **The deploy transaction.** It carries the two deposits and the eight
    circuits of the arm the account is born on.
 2. **Maintenance updates.** `src/maintenance.ts` adds every other circuit's key,
