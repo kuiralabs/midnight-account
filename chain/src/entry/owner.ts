@@ -4,7 +4,7 @@
 // device are kept through.
 
 export { type Connection, connectOver } from '../connect.ts';
-export { type AccountProviders, type FeeWallet, type PrivateStateLocation, accountProviders } from '../providers.ts';
+export { type AccountProviders, type FeeWallet, type PrivateStateLocation, type PrivateStatePasswordChange, accountProviders, changePrivateStatePassword } from '../providers.ts';
 export {
   type DeployOutcome,
   type UnlandedDeploy,

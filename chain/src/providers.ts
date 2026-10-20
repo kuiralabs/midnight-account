@@ -33,19 +33,26 @@ export type FeeWallet = WalletProvider & MidnightProvider;
 // The store is scoped to the wallet, by its coin public key, exactly as
 // testkit-js scopes it (the bytes of the key's hex text), so stores written
 // before this function existed are still found.
-const storeAccountOf = (wallet: FeeWallet): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
+const storeAccountOf = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
 
-export const accountProviders = ({ network, artefacts }: AccountContext, wallet: FeeWallet, { database, store, password }: PrivateStateLocation): AccountProviders => {
+// The account's private state at `location`, scoped to the wallet's coin key:
+// the one place its stores are named.
+const privateStateAt = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>, { database, store, password }: PrivateStateLocation) => {
   if (!isAbsolute(database)) throw new Error(`the private-state database must be an absolute path, not ${JSON.stringify(database)}`);
+  return levelPrivateStateProvider<typeof PRIVATE_STATE_ID, AccountPrivateState>({
+    privateStateStoreName: store,
+    signingKeyStoreName: `${store}-signing-keys`,
+    privateStoragePasswordProvider: password,
+    accountId: storeAccountOf(wallet),
+    midnightDbName: database,
+  });
+};
+
+export const accountProviders = ({ network, artefacts }: AccountContext, wallet: FeeWallet, location: PrivateStateLocation): AccountProviders => {
+  const privateStateProvider = privateStateAt(wallet, location);
   const zkConfigProvider = typeof artefacts === 'string' ? new NodeZkConfigProvider<AccountCircuitId>(artefacts) : artefacts.provider<AccountCircuitId>();
   return {
-    privateStateProvider: levelPrivateStateProvider({
-      privateStateStoreName: store,
-      signingKeyStoreName: `${store}-signing-keys`,
-      privateStoragePasswordProvider: password,
-      accountId: storeAccountOf(wallet),
-      midnightDbName: database,
-    }),
+    privateStateProvider,
     publicDataProvider: indexerPublicDataProvider({ queryURL: network.indexer, subscriptionURL: network.indexerWS }),
     zkConfigProvider,
     proofProvider: httpClientProofProvider(network.proofServer, zkConfigProvider),
@@ -53,3 +60,42 @@ export const accountProviders = ({ network, artefacts }: AccountContext, wallet:
     midnightProvider: wallet,
   };
 };
+
+// What moving the private state to another password did: how many entries
+// each store moved, and whether nothing was left under the old password (an
+// empty store moves nothing under either).
+export type PrivateStatePasswordChange = { readonly alreadyMoved: boolean; readonly privateStates: number; readonly signingKeys: number };
+
+// midnight-js refuses a rotation from a password that does not open the store
+// with this message, and has no type for it.
+const OLD_PASSWORD_REFUSED = /Old password is incorrect/;
+
+// Moves the account's private state at `location`, under `location.password`,
+// to `newPassword`: the private states of the contract at `contractAddress`
+// and the signing keys beside them, each store in one batch, so each is under
+// the old password or the new one, never part of each. A store already under
+// the new password is left as it is, so a move interrupted between the two
+// stores is finished by running it again. A store under neither is refused.
+export const changePrivateStatePassword = async (
+  wallet: Pick<FeeWallet, 'getCoinPublicKey'>,
+  contractAddress: string,
+  location: PrivateStateLocation,
+  newPassword: () => string | Promise<string>,
+): Promise<PrivateStatePasswordChange> => {
+  const provider = privateStateAt(wallet, location);
+  provider.setContractAddress(contractAddress);
+  const move = async (rotate: typeof provider.changePassword): Promise<number | undefined> => {
+    try {
+      return (await rotate(location.password, newPassword)).entriesMigrated;
+    } catch (error) {
+      if (!(error instanceof Error) || !OLD_PASSWORD_REFUSED.test(error.message)) throw error;
+      // Not under the old password: it must be under the new one already.
+      await rotate(newPassword, newPassword);
+      return undefined;
+    }
+  };
+  const privateStates = await move((from, to) => provider.changePassword(from, to));
+  const signingKeys = await move((from, to) => provider.changeSigningKeysPassword(from, to));
+  return { alreadyMoved: (privateStates ?? 0) + (signingKeys ?? 0) === 0, privateStates: privateStates ?? 0, signingKeys: signingKeys ?? 0 };
+};
+
