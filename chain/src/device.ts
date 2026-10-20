@@ -108,6 +108,11 @@ export const ownerDeviceFromSecret = (arm: Arm, secret: string): LocalOwnerDevic
 export const liveDeviceEntry = (state: Ledger, self: Bytes32, arm: Arm, pk: Point): Bytes32 =>
   sha256(deviceEntryPreimage(self, arm, pk, state.device_epoch, recoverUseCounter(state, self, arm, pk)));
 
+// A device the account does not hold: never added, or removed by another device.
+export class DeviceNotOnAccountError extends Error {
+  override readonly name = 'DeviceNotOnAccountError';
+}
+
 // MIP-0013 section 6: the holder's use counter, recovered from chain. The
 // device's live entry is the one at its current counter; every gated call
 // advances `auth_nonce`, so the counter is at most `auth_nonce`.
@@ -115,5 +120,5 @@ export const recoverUseCounter = (state: Ledger, self: Bytes32, arm: Arm, pk: Po
   for (let counter = 0n; counter <= state.auth_nonce; counter++) {
     if (state.devices.member(sha256(deviceEntryPreimage(self, arm, pk, state.device_epoch, counter)))) return counter;
   }
-  throw new Error('the device holds no entry on this account');
+  throw new DeviceNotOnAccountError('the device holds no entry on this account: it was never added, or another device removed it');
 };

@@ -35,7 +35,7 @@ export {
   revokeReadGrants,
   termsFor,
 } from '../issuance.ts';
-export { type LocalOwnerDevice, type OwnerDevice, JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../device.ts';
+export { type LocalOwnerDevice, type OwnerDevice, DeviceNotOnAccountError, JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../device.ts';
 export { type ChangeJson, type OwnerRecord, type OwnerStore, type Roster, type RosterEntry, type RosterStatus, EMPTY_ROSTER } from '../ownerStore.ts';
 export { type DirectoryDeviceKeys, type DirectoryStoreOptions, directoryDeviceKeys, directoryOwnerStore } from '../directoryStore.ts';
 export { type IssuedResponse } from '../mailbox.ts';

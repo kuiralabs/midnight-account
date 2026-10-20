@@ -68,6 +68,11 @@ describe('what a revocation names', () => {
     assert.deepEqual(revocationTarget(reissued, '1', nothingActive), { entry: reissued[6] });
   });
 
+  it('is a grant live on chain the roster does not hold, issued by another owner device, by its id alone', () => {
+    assert.deepEqual(revocationTarget(roster, id('9a'), (grantId) => grantId === id('9a')), { entry: { grantId: id('9a'), status: 'unlisted' } });
+    assert.throws(() => revocationTarget(roster, id('9a'), nothingActive), /the roster holds no revocable grant/);
+  });
+
   it('is refused when the roster holds nothing by that id or slot', () => {
     assert.throws(() => revocationTarget(roster, '9', nothingActive), /the roster holds no revocable grant 9/);
     assert.throws(() => revocationTarget([{ grantId: id('f6'), status: 'abandoned', slot: 9 }], '9', nothingActive), /the roster holds no revocable grant 9/);

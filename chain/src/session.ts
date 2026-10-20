@@ -8,7 +8,7 @@ import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswa
 import type { Connection } from './connect.ts';
 import { type OwnerDevice, recoverUseCounter } from './device.ts';
 import { ownerCalls } from './ownerCalls.ts';
-import { type IssuedResponse, inboxEntries } from './mailbox.ts';
+import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
 import type { ChangeJson, OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { PRIVATE_STATE_ID } from './providers.ts';
 
@@ -106,11 +106,13 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   };
   if (ownReadKey !== undefined) listDeviceReadKey(ownReadKey);
 
+  // The read keys of the account's other owner devices.
+  const otherDeviceReadKeys = (): Bytes32[] => (owner.deviceReadKeys ?? []).filter((listed) => listed !== ownReadKey).map((listed) => fromHex(listed, 32));
   // The current secret sealed to every other owner device, then the debt cleared.
   const resealToDevices = async (): Promise<void> => {
     const encSecret = fromHex(owner.encryptionSecret, 32);
-    for (const readKey of (owner.deviceReadKeys ?? []).filter((listed) => listed !== ownReadKey)) {
-      await calls.appendInbox(sealOwnerSecret(fromHex(readKey, 32), self, encSecret));
+    for (const readKey of otherDeviceReadKeys()) {
+      await appendToMailbox(calls.appendInbox, sealOwnerSecret(readKey, self, encSecret));
     }
     owner = { ...owner, deviceResealPending: false };
     writeOwner(owner);
@@ -198,5 +200,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     rotateEncKey,
     listDeviceReadKey,
     dropDeviceReadKey,
+    otherDeviceReadKeys,
+    deviceReadSecret,
   };
 };

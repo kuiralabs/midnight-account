@@ -1,83 +1,175 @@
-// The owner-device mailbox: after a rotation, the account's new encryption
-// secret sealed in the account's own inbox to each other owner device's read
-// key, as the grant mailbox seals it to each grantee. A second device that
-// was not the one rotating learns the secret from chain, so it can always
-// read the account, and recover it when the other device is lost. This goes
-// beyond MIP-0012 and MIP-0013, which leave how devices share the account's
-// view to the wallet; it is this repository's proposal.
+// The owner-device mailbox: what one owner device seals in the account's own
+// inbox to another owner device's read key, so a device that did not act
+// still holds what it needs to: after a rotation, the account's new secret;
+// on an issue, the grant's view (its read key, slot and the private fields of
+// its scope), so the other device can re-seal to the grant after its own
+// rotations, and revoke it. A device can then always read the account, and
+// recover it when the other is lost. This goes beyond MIP-0012 and MIP-0013,
+// which leave how devices share the account's view to the wallet; it is this
+// repository's proposal, beside the grant mailbox (mailbox.ts).
 //
 // Opening only decrypts: anyone who knows a device's read key can write a
-// message that opens. A device takes a secret only if its X25519 public key
-// is the account's enc_key on chain, which only the current secret's holder
-// can make so, so a forged message is noise.
+// message that opens. A device takes a secret only if its X25519 public key is
+// the account's enc_key on chain, and a grant's view only if it opens the
+// grant record's commitments, so a forged message is noise.
 //
-// A message is one 192-byte inbox entry:
+// A message is one or two 192-byte inbox entries:
 //
 //   offset  length  field
 //   0       1       version = 0x02 (an InboxEntry is 0x01, so coin readers skip it)
 //   1       1       suite = 0x01 (X25519 + HKDF-SHA256 + AES-256-GCM)
-//   2       1       part = 0x01 (index 0 of 1; a grant's message has 2, so its readers skip it)
-//   3       32      ephemeral X25519 public key
+//   2       1       part: index << 4 | count
+//   3       32      ephemeral X25519 public key, the same in every part
 //   35      12      AEAD nonce
 //   47      16      AEAD tag
-//   63      129     ciphertext: the account secret (32) || zero padding
+//   63      129     ciphertext
 //
 // key = HKDF-SHA256(ikm = X25519(eph_sk, read_pk), salt = empty,
 // info = "kuiralabs:owner:mailbox:v1" || read_pk, L = 32); the associated
-// data is version || suite || part || eph_pk || read_pk || account.
+// data is version || suite || part || eph_pk || read_pk || account. A grant's
+// mailbox reader derives its key with another info, so it opens none of these.
+//
+// The parts' plaintexts, concatenated in index order, then zero padding:
+//   kind 0x01, a secret (one part): kind || the account secret (32)
+//   kind 0x02, a grant's view (two parts): kind || grant_id (32) || slot (1)
+//     || read_pk (32) || scope_salt (32) || color (32) || recipient_kind (1)
+//     || recipient (32) || max_coin_value (u128, 16) || rp_id_hash (32)
 
 import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
-import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf } from '../crypto/bytes.ts';
+import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, sha256 } from '../crypto/bytes.ts';
 import { rawX25519PublicKey, x25519PrivateKey, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
+import { type GrantObject, assertRecipientKind, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
+import { readPkHash } from './viewSeal.ts';
 
 const VERSION = 0x02;
 const SUITE_X25519_HKDF_SHA256_AES_256_GCM = 0x01;
-const PART = 0x01;
 const INFO_PREFIX = ascii('kuiralabs:owner:mailbox:v1');
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
+const MAX_COIN_VALUE_BYTES = 16;
+const MAX_PARTS = 2;
 const EPHEMERAL_AT = 3;
 const NONCE_AT = EPHEMERAL_AT + KEY_BYTES;
 const TAG_AT = NONCE_AT + NONCE_BYTES;
 const CIPHERTEXT_AT = TAG_AT + TAG_BYTES;
-const PLAINTEXT_BYTES = INBOX_ENTRY_BYTES - CIPHERTEXT_AT;
+const PART_PLAINTEXT_BYTES = INBOX_ENTRY_BYTES - CIPHERTEXT_AT;
+
+const KIND_SECRET = 0x01;
+const KIND_GRANT = 0x02;
+
+// What another device tells this one about a grant it issued: what the
+// record on chain does not show.
+export type OwnerGrantView = {
+  readonly grantId: Bytes32;
+  readonly slot: number;
+  readonly readPk: Bytes32;
+  readonly salt: Bytes32;
+  readonly object: GrantObject;
+  readonly rpIdHash: Bytes32;
+};
+
+export type OwnerMessage = { readonly kind: 'secret'; readonly secret: Bytes32 } | { readonly kind: 'grant'; readonly view: OwnerGrantView };
 
 const messageKey = (shared: Uint8Array, readPk: Bytes32): Buffer =>
   Buffer.from(hkdfSync('sha256', shared, new Uint8Array(0), concat(INFO_PREFIX, bytes32(readPk, 'read_pk')), KEY_BYTES));
 
-const associatedData = (ephemeral: Uint8Array, readPk: Bytes32, account: Bytes32): Uint8Array =>
-  concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, PART), ephemeral, bytes32(readPk, 'read_pk'), bytes32(account, 'account'));
+const associatedData = (part: number, ephemeral: Uint8Array, readPk: Bytes32, account: Bytes32): Uint8Array =>
+  concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeral, bytes32(readPk, 'read_pk'), bytes32(account, 'account'));
 
-// Seals the account secret `encSecret` to the owner device whose read key is
-// `readPk`, on `account`: the inbox entry to append.
-export const sealOwnerSecret = (readPk: Bytes32, account: Bytes32, encSecret: Bytes32): Uint8Array => {
+// The inbox entries carrying `fields` to the device whose read key is `readPk`.
+const seal = (readPk: Bytes32, account: Bytes32, fields: Uint8Array): Uint8Array[] => {
+  const count = Math.ceil(fields.length / PART_PLAINTEXT_BYTES);
+  const plaintext = new Uint8Array(count * PART_PLAINTEXT_BYTES);
+  plaintext.set(fields);
   const ephemeral = generateKeyPairSync('x25519');
   const shared = x25519Shared(ephemeral.privateKey, readPk);
   if (shared === undefined) throw new Error('invalid_request: the shared secret with the device\'s read key is all zero');
+  const key = messageKey(shared, readPk);
   const ephemeralPk = rawX25519PublicKey(ephemeral.publicKey);
-  const plaintext = new Uint8Array(PLAINTEXT_BYTES);
-  plaintext.set(bytes32(encSecret, 'account encryption secret'));
-  const nonce = randomBytes(NONCE_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', messageKey(shared, readPk), nonce).setAAD(associatedData(ephemeralPk, readPk, account));
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-  return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, PART), ephemeralPk, nonce, cipher.getAuthTag(), ciphertext);
+  return Array.from({ length: count }, (_, index) => {
+    const part = (index << 4) | count;
+    const nonce = randomBytes(NONCE_BYTES);
+    const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(associatedData(part, ephemeralPk, readPk, account));
+    const ciphertext = Buffer.concat([cipher.update(plaintext.subarray(index * PART_PLAINTEXT_BYTES, (index + 1) * PART_PLAINTEXT_BYTES)), cipher.final()]);
+    return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeralPk, nonce, cipher.getAuthTag(), ciphertext);
+  });
 };
 
-// Every account secret sealed to the device whose read secret is
-// `readSecret` among `entries` (the inbox, in order), oldest first. Opened
-// only: what a secret is worth is checked against enc_key (currentSecretFrom).
-export const openOwnerSecrets = (readSecret: Bytes32, account: Bytes32, entries: readonly Uint8Array[]): Bytes32[] => {
+// Seals the account secret `encSecret` to the owner device whose read key is
+// `readPk`, on `account`: the inbox entries to append.
+export const sealOwnerSecret = (readPk: Bytes32, account: Bytes32, encSecret: Bytes32): Uint8Array[] =>
+  seal(readPk, account, concat(Uint8Array.of(KIND_SECRET), bytes32(encSecret, 'account encryption secret')));
+
+// Seals a grant's view to the owner device whose read key is `readPk`, on `account`.
+export const sealOwnerGrant = (readPk: Bytes32, account: Bytes32, view: OwnerGrantView): Uint8Array[] => {
+  if (!Number.isInteger(view.slot) || view.slot < 0 || view.slot > 0xff) throw new Error(`invalid_request: slot ${view.slot} is not a byte`);
+  return seal(
+    readPk,
+    account,
+    concat(
+      Uint8Array.of(KIND_GRANT),
+      bytes32(view.grantId, 'grant_id'),
+      Uint8Array.of(view.slot),
+      bytes32(view.readPk, 'read_pk'),
+      bytes32(view.salt, 'scope_salt'),
+      bytes32(view.object.color, 'color'),
+      Uint8Array.of(assertRecipientKind(view.object.recipientKind)),
+      bytes32(view.object.recipient, 'recipient'),
+      littleEndianBytes(view.object.maxCoinValue, MAX_COIN_VALUE_BYTES),
+      bytes32(view.rpIdHash, 'rp_id_hash'),
+    ),
+  );
+};
+
+const decode = (plaintext: Uint8Array): OwnerMessage | undefined => {
+  let at = 1;
+  const take = (length: number): Uint8Array => plaintext.slice(at, (at += length));
+  const isPaddedFrom = (from: number): boolean => plaintext.subarray(from).every((byte) => byte === 0);
+  if (plaintext[0] === KIND_SECRET) {
+    const secret = take(KEY_BYTES);
+    return isPaddedFrom(at) ? { kind: 'secret', secret } : undefined;
+  }
+  if (plaintext[0] !== KIND_GRANT) return undefined;
+  const grantId = take(KEY_BYTES);
+  const slot = take(1)[0] ?? 0;
+  const readPk = take(KEY_BYTES);
+  const salt = take(KEY_BYTES);
+  const color = take(KEY_BYTES);
+  const kind = take(1)[0] ?? -1;
+  const recipient = take(KEY_BYTES);
+  const maxCoinValue = littleEndian(take(MAX_COIN_VALUE_BYTES));
+  const rpIdHash = take(KEY_BYTES);
+  if (!isPaddedFrom(at)) return undefined;
+  let recipientKind: GrantObject['recipientKind'];
+  try {
+    recipientKind = assertRecipientKind(kind);
+  } catch {
+    return undefined;
+  }
+  return { kind: 'grant', view: { grantId, slot, readPk, salt, object: { color, recipientKind, recipient, maxCoinValue }, rpIdHash } };
+};
+
+// Every message sealed to the device whose read secret is `readSecret` among
+// `entries` (the inbox, in order), oldest first. A message counts when every
+// part has opened under one ephemeral key. Opened only: what a message is
+// worth is checked against the chain (currentSecretFrom, grantViewsFrom).
+export const openOwnerMessages = (readSecret: Bytes32, account: Bytes32, entries: readonly Uint8Array[]): OwnerMessage[] => {
   const readPk = x25519PublicOf(readSecret);
-  const opened: Bytes32[] = [];
+  const parts = new Map<string, (Uint8Array | undefined)[]>();
+  const order: string[] = [];
   for (const entry of entries) {
     fixedWidth(INBOX_ENTRY_BYTES, entry, 'inbox entry');
-    if (entry[0] !== VERSION || entry[1] !== SUITE_X25519_HKDF_SHA256_AES_256_GCM || entry[2] !== PART) continue;
+    if (entry[0] !== VERSION || entry[1] !== SUITE_X25519_HKDF_SHA256_AES_256_GCM) continue;
+    const part = entry[2] ?? 0;
+    const index = part >> 4;
+    const count = part & 0x0f;
+    if (count < 1 || count > MAX_PARTS || index >= count) continue;
     const ephemeralPk = entry.slice(EPHEMERAL_AT, NONCE_AT);
     const shared = x25519Shared(x25519PrivateKey(readSecret), ephemeralPk);
     if (shared === undefined) continue;
-    const decipher = createDecipheriv('aes-256-gcm', messageKey(shared, readPk), entry.subarray(NONCE_AT, TAG_AT)).setAAD(associatedData(ephemeralPk, readPk, account));
+    const decipher = createDecipheriv('aes-256-gcm', messageKey(shared, readPk), entry.subarray(NONCE_AT, TAG_AT)).setAAD(associatedData(part, ephemeralPk, readPk, account));
     decipher.setAuthTag(entry.subarray(TAG_AT, CIPHERTEXT_AT));
     let plaintext: Uint8Array;
     try {
@@ -85,13 +177,56 @@ export const openOwnerSecrets = (readSecret: Bytes32, account: Bytes32, entries:
     } catch {
       continue;
     }
-    if (plaintext.subarray(KEY_BYTES).some((byte) => byte !== 0)) continue;
-    opened.push(plaintext.slice(0, KEY_BYTES));
+    const ephemeral = `${hexOf(ephemeralPk)}:${count}`;
+    const slots = parts.get(ephemeral) ?? new Array<Uint8Array | undefined>(count).fill(undefined);
+    if (!parts.has(ephemeral)) order.push(ephemeral);
+    slots[index] = plaintext;
+    parts.set(ephemeral, slots);
   }
-  return opened;
+  const messages: OwnerMessage[] = [];
+  for (const ephemeral of order) {
+    const slots = parts.get(ephemeral) ?? [];
+    if (slots.some((slot) => slot === undefined)) continue;
+    const message = decode(concat(...slots.filter((slot): slot is Uint8Array => slot !== undefined)));
+    if (message !== undefined) messages.push(message);
+  }
+  return messages;
 };
 
 // The newest secret sealed to this device whose public key is `encKey`, the
 // account's enc_key on chain; undefined when none is.
 export const currentSecretFrom = (readSecret: Bytes32, account: Bytes32, entries: readonly Uint8Array[], encKey: Bytes32): Bytes32 | undefined =>
-  [...openOwnerSecrets(readSecret, account, entries)].reverse().find((secret) => hexOf(x25519PublicOf(secret)) === hexOf(encKey));
+  openOwnerMessages(readSecret, account, entries)
+    .flatMap((message) => (message.kind === 'secret' ? [message.secret] : []))
+    .reverse()
+    .find((secret) => hexOf(x25519PublicOf(secret)) === hexOf(encKey));
+
+// What a grant's record on chain commits to: its two salted commitments and the read key's hash.
+export type OwnerGrantAnchor = { readonly objectCommit: Bytes32; readonly rpCommit: Bytes32; readonly readPkHash: Bytes32 };
+
+const isSame = (a: Uint8Array, b: Uint8Array): boolean => hexOf(a) === hexOf(b);
+
+// Every grant view sealed to this device that its record vouches for: the
+// record `anchorOf` names for its grant id opens with the view's salt, object,
+// rp_id_hash and read key. A grant with no record (`anchorOf` undefined) is
+// passed by; for a grant viewed more than once, the newest is kept.
+export const grantViewsFrom = (
+  readSecret: Bytes32,
+  account: Bytes32,
+  entries: readonly Uint8Array[],
+  anchorOf: (grantId: Bytes32) => OwnerGrantAnchor | undefined,
+): OwnerGrantView[] => {
+  const views = new Map<string, OwnerGrantView>();
+  for (const message of openOwnerMessages(readSecret, account, entries)) {
+    if (message.kind !== 'grant') continue;
+    const { view } = message;
+    const anchor = anchorOf(view.grantId);
+    if (anchor === undefined) continue;
+    const vouched =
+      isSame(sha256(objectCommitPreimage(view.salt, view.object)), anchor.objectCommit) &&
+      isSame(sha256(rpCommitPreimage(view.salt, view.rpIdHash)), anchor.rpCommit) &&
+      isSame(readPkHash(view.readPk), anchor.readPkHash);
+    if (vouched) views.set(hexOf(view.grantId), view);
+  }
+  return [...views.values()];
+};

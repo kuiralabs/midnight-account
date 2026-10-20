@@ -36,11 +36,13 @@ import {
   readPkHash,
   readPkRefusal,
   sealMailbox,
+  grantViewsFrom,
+  sealOwnerGrant,
 } from '@kuiralabs/midnight-account';
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
-import { liveDeviceEntry } from './device.ts';
+import { DeviceNotOnAccountError, liveDeviceEntry } from './device.ts';
 import type { Clock } from './context.ts';
-import { type IssuedResponse, appendToMailbox } from './mailbox.ts';
+import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
 import type { Roster, RosterEntry } from './ownerStore.ts';
 import { timedStep } from './progress.ts';
 import { accountReader, opensSpentCommit } from './reader.ts';
@@ -150,6 +152,52 @@ const openRoster = (session: Session) => {
     return response;
   };
 
+  // The view of a grant this device issued, sealed to every other owner
+  // device, so it can re-seal to the grant and revoke it; then the debt cleared.
+  const shareWithDevices = async (entry: RosterEntry): Promise<void> => {
+    if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) return;
+    const scope = scopeFromJson(entry.scope);
+    const view = { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash };
+    for (const readKey of session.otherDeviceReadKeys()) {
+      await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(readKey, session.self, view));
+    }
+    update(entry.grantId, (shared) => ({ ...shared, deviceSharePending: false }));
+  };
+
+  // Grants another owner device issued, from the owner-device mailbox: each
+  // view its record on chain vouches for, not yet in the roster, is listed,
+  // issued while its record is live and revoked otherwise.
+  const learnFromDevices = (state: Ledger): void => {
+    const readSecret = session.deviceReadSecret;
+    if (readSecret === undefined) return;
+    const listed = new Set(file.entries.map((entry) => entry.grantId));
+    const anchorOf = (grantId: Bytes32) => {
+      const record = recordOf(state, hexOf(grantId));
+      return record === undefined ? undefined : { objectCommit: record.scope.object_commit, rpCommit: record.scope.rp_commit, readPkHash: record.scope.read_pk_hash };
+    };
+    for (const view of grantViewsFrom(readSecret, session.self, inboxEntries(state), anchorOf)) {
+      const grantId = hexOf(view.grantId);
+      const record = recordOf(state, grantId);
+      if (listed.has(grantId) || record === undefined) continue;
+      const scope: GrantScope = {
+        salt: view.salt,
+        withdrawUnshielded: record.scope.op_withdraw_unshielded,
+        withdrawShielded: record.scope.op_withdraw_shielded,
+        withdrawShieldedToContract: record.scope.op_withdraw_shielded_to_contract,
+        read: record.scope.read,
+        object: view.object,
+        perCallCap: record.scope.per_call_cap,
+        cap: record.scope.cap,
+        expiresAt: record.scope.expires_at,
+        rpIdHash: view.rpIdHash,
+        readPkHash: record.scope.read_pk_hash,
+        windowLen: record.scope.window_len,
+        windowCap: record.scope.window_cap,
+      };
+      upsert({ grantId, status: record.active ? 'issued' : 'revoked', slot: view.slot, readPk: hexOf(view.readPk), scope: scopeToJson(scope) });
+    }
+  };
+
   // Every marked grant is re-sealed; one that fails stays marked for the
   // next run, which retries it without rotating again, and the others go on.
   const resealMarked = async (): Promise<void> => {
@@ -231,7 +279,7 @@ const openRoster = (session: Session) => {
       const landed = record !== undefined && (entry.issuingFromNonce === undefined || record.issued_at >= BigInt(entry.issuingFromNonce));
       if (live !== undefined) {
         sealed.set(entry.grantId, await sealTo(entry, live));
-        update(entry.grantId, (issued) => ({ ...issued, status: 'issued' }));
+        update(entry.grantId, (issued) => ({ ...issued, status: 'issued', deviceSharePending: true }));
         progress({ kind: 'interrupted-issue', slot: entry.slot, outcome: 'sealed' });
       } else if (landed) {
         update(entry.grantId, (lapsed) => ({ ...lapsed, status: 'issued' }));
@@ -249,7 +297,9 @@ const openRoster = (session: Session) => {
   // Returns the responses it sealed for issues that had landed, by grant id.
   const finishInterrupted = async (): Promise<ReadonlyMap<string, IssuedResponse>> => {
     let state = await session.readLedger();
+    learnFromDevices(state);
     const sealed = await settleInterruptedIssues(state);
+    for (const entry of file.entries.filter((candidate) => candidate.deviceSharePending === true)) await shareWithDevices(entry);
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
       if (recordOf(state, entry.grantId)?.active !== true) continue;
       oweRotation('rotate after a retried revocation');
@@ -262,7 +312,7 @@ const openRoster = (session: Session) => {
     return sealed;
   };
 
-  return { entries, update, upsert, sealTo, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
+  return { entries, update, upsert, sealTo, shareWithDevices, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
 };
 
 // What a revocation names: one revocable grant, by grant id or by a slot that
@@ -274,10 +324,13 @@ const openRoster = (session: Session) => {
 // another copy of the roster) is revocable: the chain is what spends.
 export type RevocationTarget = { readonly entry: RosterEntry } | { readonly alreadyRevoked: readonly string[] };
 
+// A grant's id: 32 bytes of hex.
+const GRANT_ID = /^[0-9a-fA-F]{64}$/;
+
 export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot: string, isActiveOnChain: (grantId: string) => boolean): RevocationTarget => {
   const named = entries.filter((entry) => entry.grantId === grantIdOrSlot || String(entry.slot) === grantIdOrSlot);
   const revocable = named.filter(
-    (entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking' || (entry.status === 'revoked' && isActiveOnChain(entry.grantId)),
+    (entry) => entry.status === 'issued' || entry.status === 'issuing' || entry.status === 'revoking' || entry.status === 'unlisted' || (entry.status === 'revoked' && isActiveOnChain(entry.grantId)),
   );
   const byId = revocable.find((entry) => entry.grantId === grantIdOrSlot);
   if (byId !== undefined) return { entry: byId };
@@ -285,6 +338,9 @@ export const revocationTarget = (entries: readonly RosterEntry[], grantIdOrSlot:
   if (revocable.length > 1) throw new Error(`slot ${grantIdOrSlot} holds ${revocable.length} grants: name one by id (${revocable.map((entry) => entry.grantId).join(', ')})`);
   const revoked = named.filter((entry) => entry.status === 'revoked').map((entry) => entry.grantId);
   if (revoked.length > 0) return { alreadyRevoked: revoked };
+  // A grant live on chain that the roster does not hold (issued from another
+  // copy of the records): revoking needs only its id.
+  if (GRANT_ID.test(grantIdOrSlot) && isActiveOnChain(grantIdOrSlot.toLowerCase())) return { entry: { grantId: grantIdOrSlot.toLowerCase(), status: 'unlisted' } };
   throw new Error(`the roster holds no revocable grant ${grantIdOrSlot}`);
 };
 
@@ -345,7 +401,8 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   const record = liveRecord(await session.readLedger(), grantId, session.context.clock());
   if (record === undefined) throw new Error('the issued grant is not live on chain');
   const response = await roster.sealTo(entry, record);
-  roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued' }));
+  roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued', deviceSharePending: true }));
+  await roster.shareWithDevices({ ...entry, status: 'issued' });
   return { ...response, scope, resumed: false };
 };
 
@@ -365,7 +422,7 @@ export const revokeReadGrants = async (session: Session, grantIdsOrSlots: readon
   const entries = [...new Map(targets.flatMap((target) => ('entry' in target ? [[target.entry.grantId, target.entry] as const] : []))).values()];
   const alreadyRevoked = [...new Set(targets.flatMap((target) => ('alreadyRevoked' in target ? target.alreadyRevoked : [])))];
   if (entries.length === 0) return { revoked: [], alreadyRevoked };
-  for (const entry of entries) roster.update(entry.grantId, (issued) => ({ ...issued, status: 'revoking' }));
+  for (const entry of entries) roster.upsert({ ...entry, status: 'revoking' });
   roster.oweRotation(entries.length === 1 ? 'rotate after revocation' : `rotate after ${entries.length} revocations`);
   const grantIds = entries.map((entry) => fromHex(entry.grantId, 32));
   for (const grantId of grantIds) await timedStep(session.context.progress, 'revoke-grant', () => session.calls.revokeGrant(grantId));
@@ -444,7 +501,8 @@ export const removeOwnerDevice = async (session: Session, arm: Arm, pk: Point, r
   let entry: Bytes32;
   try {
     entry = liveDeviceEntry(state, session.self, arm, pk);
-  } catch {
+  } catch (error) {
+    if (!(error instanceof DeviceNotOnAccountError)) throw error;
     // Removed already, by a run that stopped before its rotation, which the roster still owes.
     await roster.settleOwedRotation();
     return { removed: false };

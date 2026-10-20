@@ -52,6 +52,9 @@ export type RosterEntry = {
   readonly resealPending?: boolean;
   // Every re-seal is recorded (section 8 item 5).
   readonly reseals?: number;
+  // Set once the grant is issued, and cleared once its view is sealed to
+  // every other owner device (the owner-device mailbox).
+  readonly deviceSharePending?: boolean;
   // When `issue_grant` was started: in seconds by the wall clock its expiry
   // is set by, and the account's auth_nonce then, which the record it lands
   // as carries as `issued_at` or more.
