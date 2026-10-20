@@ -103,6 +103,11 @@ export const freshOwnerDevice = (arm: Arm): LocalOwnerDevice => (arm === 'v1' ? 
 export const ownerDeviceFromSecret = (arm: Arm, secret: string): LocalOwnerDevice =>
   arm === 'v1' ? new JubjubDevice(BigInt(secret)) : new K256Device(fromHex(secret, 32));
 
+// The entry a device holds on the account now: the one at its current use
+// counter, which removing it names. Throws when it holds none.
+export const liveDeviceEntry = (state: Ledger, self: Bytes32, arm: Arm, pk: Point): Bytes32 =>
+  sha256(deviceEntryPreimage(self, arm, pk, state.device_epoch, recoverUseCounter(state, self, arm, pk)));
+
 // MIP-0013 section 6: the holder's use counter, recovered from chain. The
 // device's live entry is the one at its current counter; every gated call
 // advances `auth_nonce`, so the counter is at most `auth_nonce`.

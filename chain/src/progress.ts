@@ -9,7 +9,9 @@ export type Step =
   | 'revoke-grant'
   | 'revoke-all-grants'
   | 'rotate-enc-key'
-  | 'append-inbox';
+  | 'append-inbox'
+  | 'add-device'
+  | 'remove-device';
 
 export type ProgressEvent =
   // A step that landed, and how long it took. A rotation names why it ran;
@@ -49,6 +51,8 @@ const STEP_NAMES: Readonly<Record<Step, string>> = {
   'revoke-all-grants': 'revoke_all_grants',
   'rotate-enc-key': 'rotate_enc_key and re-encryption',
   'append-inbox': 'grant mailbox: append_inbox',
+  'add-device': 'add_device',
+  'remove-device': 'remove_device',
 };
 
 const seconds = (value: number): string => `${value.toFixed(1)} s`;

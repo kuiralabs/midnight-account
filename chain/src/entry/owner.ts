@@ -17,8 +17,11 @@ export {
 export { type ResponseCourier, type Session, type SessionOptions, openSessionOver, ownerRecordOf } from '../session.ts';
 export { type OwnerView, readOwnerView } from '../ownerView.ts';
 export {
+  type DeviceRemoval,
   type GrantLimits,
   type IssuedGrant,
+  OwnDeviceRemovalError,
+  addOwnerDevice,
   type Revocation,
   type RevocationTarget,
   type ScopeTerms,
@@ -28,6 +31,7 @@ export {
   revocationTarget,
   revokeEveryGrant,
   revokeReadGrant,
+  removeOwnerDevice,
   revokeReadGrants,
   termsFor,
 } from '../issuance.ts';

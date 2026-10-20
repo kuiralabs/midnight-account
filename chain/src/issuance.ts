@@ -21,8 +21,10 @@
 // silently blinded, and every revocation still owing its rotation.
 
 import {
+  type Arm,
   type Bytes32,
   type GrantScope,
+  type Point,
   fromHex,
   grantIdFor,
   hexOf,
@@ -36,6 +38,7 @@ import {
   sealMailbox,
 } from '@kuiralabs/midnight-account';
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
+import { liveDeviceEntry } from './device.ts';
 import type { Clock } from './context.ts';
 import { type IssuedResponse, appendToMailbox } from './mailbox.ts';
 import type { Roster, RosterEntry } from './ownerStore.ts';
@@ -403,3 +406,48 @@ export const revokeEveryGrant = async (session: Session): Promise<void> => {
   await timedStep(session.context.progress, 'revoke-all-grants', () => session.calls.revokeAllGrants());
   await roster.settleOwedRotation();
 };
+
+// MIP-0013: another device added to the account by one already on it. The
+// contract adds only JubJub devices. The new device holds no secret of the
+// account's until it is given the records: adding it owes no rotation.
+export const addOwnerDevice = async (session: Session, newPk: Point): Promise<void> => {
+  await openRoster(session).finishInterrupted();
+  await timedStep(session.context.progress, 'add-device', () => session.calls.addDevice(newPk));
+};
+
+export class OwnDeviceRemovalError extends Error {
+  override readonly name = 'OwnDeviceRemovalError';
+}
+
+// What removing a device did: removed it now, or found it removed already by
+// an earlier run, whose rotation is settled either way.
+export type DeviceRemoval = { readonly removed: boolean };
+
+// MIP-0013: a device removed by another on the account, as a lost device is.
+// The removed device knew the account's encryption secret, so the secret is
+// rotated after, as a revocation's is, and re-sealed to every live grant: the
+// rotation is owed in the roster before the removal is submitted, so an
+// interruption at any point still ends with it done. A device already
+// removed (an earlier run's removal landed) owes only that rotation. The
+// device removing is never the one removed, and never the last (AUTH-5).
+export const removeOwnerDevice = async (session: Session, arm: Arm, pk: Point): Promise<DeviceRemoval> => {
+  const roster = openRoster(session);
+  await roster.finishInterrupted();
+  if (session.device.arm === arm && session.device.pk.x === pk.x && session.device.pk.y === pk.y) {
+    throw new OwnDeviceRemovalError('a device does not remove itself: remove it from another device on the account');
+  }
+  const state = await session.readLedger();
+  let entry: Bytes32;
+  try {
+    entry = liveDeviceEntry(state, session.self, arm, pk);
+  } catch {
+    // Removed already, by a run that stopped before its rotation, which the roster still owes.
+    await roster.settleOwedRotation();
+    return { removed: false };
+  }
+  roster.oweRotation('rotate after device removal');
+  await timedStep(session.context.progress, 'remove-device', () => session.calls.removeDevice(entry));
+  await roster.settleOwedRotation();
+  return { removed: true };
+};
+

@@ -107,6 +107,17 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
       );
     },
 
+    // MIP-0013: a device's entry removed, by any other device on the account.
+    removeDevice: async (entry: Bytes32) => {
+      const call = { circuit: 'remove_device', entry } as const;
+      const nonce = await authNonce();
+      return gated(async () =>
+        device.arm === 'v1'
+          ? await account.callTx.remove_device_with_jubjub(entry, ...device.authorise(self, call, nonce))
+          : await account.callTx.remove_device_with_k256(entry, ...device.authorise(self, call, nonce)),
+      );
+    },
+
     issueGrant: async (grantId: Bytes32, scope: GrantScope) => {
       const nonce = await authNonce();
       const args = issueArguments(grantId, scope);
