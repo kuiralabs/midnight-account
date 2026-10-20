@@ -1,12 +1,11 @@
-// The compiled account (contract/Account.compact, toolchain 0.34.0) run in
-// OpenZeppelin's compact-simulator 0.4.1 on runtime 0.19.0, with a client that
+// The compiled account (contract/Account.compact, toolchain 0.35.0) run in
+// process on compact-runtime 0.20.0 (runner.ts), with a client that
 // signs every device call from the TypeScript recipes in src/, never from the
 // contract's own pure circuits. A call that succeeds is therefore also
 // evidence that the two agree byte for byte.
 
 import { randomBytes } from 'node:crypto';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
-import { createSimulator } from '@openzeppelin/compact-simulator';
 import {
   type Bytes32,
   type DeviceCall,
@@ -28,6 +27,7 @@ import { Contract, type Ledger, ledger } from '../../contract/managed/Account/co
 import { type Device, JubjubDevice } from './devices.ts';
 import { AGENT_CLIENT_ID } from './fixtures.ts';
 import { type RuntimeCoin, toRuntimeCoin, toRuntimePoint } from './runtime.ts';
+import { type CircuitsOf, ContractRunner } from './runner.ts';
 
 // The wallet-local coin store of MIP-0012 section 6.5, keyed by color.
 export type AccountPrivateState = { readonly coins: Readonly<Record<string, RuntimeCoin>> };
@@ -42,16 +42,13 @@ const witnesses = () => ({
 
 type Witnesses = ReturnType<typeof witnesses>;
 
-const Simulator = createSimulator<AccountPrivateState, Ledger, Witnesses, Contract<AccountPrivateState, Witnesses>, readonly [Bytes32, Bytes32]>({
-  contractFactory: (w) => new Contract<AccountPrivateState, Witnesses>(w),
-  defaultPrivateState: () => ({ coins: {} }),
-  contractArgs: (boot, encKey) => [boot, encKey],
-  ledgerExtractor: (state) => ledger(state),
-  witnessesFactory: witnesses,
-});
+type AccountContract = Contract<AccountPrivateState, Witnesses>;
+type SimulatorInstance = ContractRunner<AccountPrivateState, Ledger, AccountContract['impureCircuits']>;
+export type Circuits = CircuitsOf<AccountContract['impureCircuits']>;
 
-type SimulatorInstance = Awaited<ReturnType<typeof Simulator.create>>;
-export type Circuits = SimulatorInstance['circuits']['impure'];
+// Deploys the account with `boot` and `encKey` at `contractAddress`, its kernel at `time`.
+const runAccount = (boot: Bytes32, encKey: Bytes32, options: { contractAddress: string; time: number }): Promise<SimulatorInstance> =>
+  ContractRunner.create(new Contract<AccountPrivateState, Witnesses>(witnesses()), { coins: {} }, [boot, encKey], (state) => ledger(state as never), options);
 
 // A v1 authorisation that does not match its call recomputes a challenge the
 // signer never ground. About 55 per cent of such challenges lie at or above
@@ -103,7 +100,7 @@ export class Account<Boot extends Device = JubjubDevice> {
     // Every account at its own address, as on a chain; the dry simulator's
     // default gives every contract the same one.
     const address = hexOf(new Uint8Array(randomBytes(32)));
-    return new Account(await Simulator.create([boot, encKey], { contractAddress: address, time }), bootDevice, salt);
+    return new Account(await runAccount(boot, encKey, { contractAddress: address, time }), bootDevice, salt);
   }
 
   // Deployed and activated, the common starting point.
