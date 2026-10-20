@@ -140,6 +140,17 @@ const TRANSACTION_SETTLEMENT = `query ($hash: HexEncoded!) {
 // The indexer's word for a transaction none of whose effects applied.
 const FAILURE = 'FAILURE';
 
+type RawPage = { readonly transactions: readonly { readonly raw?: string }[] };
+const TRANSACTION_RAW = `query ($hash: HexEncoded!) {
+  transactions(offset: { hash: $hash }) { ... on RegularTransaction { raw } }
+}`;
+
+// The transaction's serialized bytes, as hex; undefined when it is not on chain.
+export const transactionRaw = async (network: Network, hash: string): Promise<string | undefined> => {
+  const { transactions } = await queryIndexer<RawPage>(network, TRANSACTION_RAW, { hash });
+  return transactions.find((transaction) => transaction.raw !== undefined)?.raw;
+};
+
 // When a transaction landed, if it landed with any effect; undefined when it
 // is not on chain or failed entirely.
 export const transactionLandedAt = async (network: Network, hash: string): Promise<Date | undefined> => {

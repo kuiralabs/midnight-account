@@ -12,7 +12,10 @@ import {
   type GrantOpenings,
   type GrantRecord,
   type K1Signature,
+  type PaymentGrant,
+  type PaymentSignature,
   type Point,
+  authorisePayment,
   fromHex,
   grantChallengePreimage,
   hexOf,
@@ -56,6 +59,11 @@ export class JubjubGrantee {
     );
     return [toJubjubPoint(this.key.pk), ...openings, toJubjubPoint(sigR), s, grindNonce];
   }
+
+  // The x402 authorisation of a payment made under this key's grant.
+  authorisePayment(grant: Omit<PaymentGrant, 'key'>, commitment: Bytes32, resource: string): PaymentSignature {
+    return authorisePayment(this.#sk, { ...grant, key: this.key }, commitment, resource);
+  }
 }
 
 export class K256Grantee {
@@ -76,6 +84,11 @@ export class K256Grantee {
   authorise(self: Bytes32, record: GrantRecord, call: GrantCall, openings: GrantOpenings): K1GrantAuthorisation {
     const h = sha256(grantChallengePreimage(self, { arm: 'k1', pk: this.key.pk }, record, call));
     return [toSecp256k1Point(this.key.pk), BigInt(this.key.envelope), ...openings, signK1Grant(this.#sk, this.key.envelope, h)];
+  }
+
+  // The x402 authorisation of a payment made under this key's grant.
+  authorisePayment(grant: Omit<PaymentGrant, 'key'>, commitment: Bytes32, resource: string): PaymentSignature {
+    return authorisePayment(this.#sk, { ...grant, key: this.key }, commitment, resource);
   }
 }
 
