@@ -5,3 +5,4 @@ export { type AccountReader, type GrantStanding, type SlotStanding, accountReade
 // What a transaction created, from public data alone: each output's
 // commitment, and the commitment a coin for a contract or a coin key has.
 export { contractCoinCommitment, transactionOutputs, userCoinCommitment } from '../coins.ts';
+export { paidCoinCommitment } from '../x402.ts';

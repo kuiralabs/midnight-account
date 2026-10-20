@@ -274,7 +274,8 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
     try {
       const result = await submit();
       recordSpend(amount);
-      return { result, change };
+      // The coin the merchant received: the opening a seller checks a payment by (x402's proof).
+      return { result, change, sent: sentCoinOf(coin, amount) };
     } catch (error) {
       await settleSpent();
       throw error;
