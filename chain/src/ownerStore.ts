@@ -18,6 +18,12 @@ export type ChangeJson = { readonly nonce: string; readonly color: string; reado
 // secrets are kept, so the owner's walk still opens entries sealed before a
 // rotation. The owner's device is not here: the application keeps it, and
 // gives it to each session (src/device.ts).
+//
+// `deviceReadKeys` are the read keys of the account's owner devices (each an
+// X25519 public key, hex): every rotation seals the new secret to each other
+// device's, in the owner-device mailbox, so a device that did not rotate
+// still reads the account. `deviceResealPending` is set before a rotation
+// and cleared once each other device has its message.
 export type OwnerRecord = {
   readonly contractAddress: string;
   readonly bootSalt: string;
@@ -25,6 +31,8 @@ export type OwnerRecord = {
   readonly pendingEncryptionSecrets?: readonly string[];
   readonly retiredEncryptionSecrets?: readonly string[];
   readonly pendingChanges?: readonly ChangeJson[];
+  readonly deviceReadKeys?: readonly string[];
+  readonly deviceResealPending?: boolean;
 };
 
 // `issuing` is written before `issue_grant` is submitted and `issued` once it

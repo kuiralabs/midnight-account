@@ -20,7 +20,8 @@ export const appendToMailbox = async (appendInbox: (entry: Uint8Array) => Promis
 
 export type MailboxGrant = { readonly scope: GrantScope; readonly encSecret: Bytes32 };
 
-const inboxEntries = (state: Ledger): readonly Uint8Array[] =>
+// The account's inbox entries, in order.
+export const inboxEntries = (state: Ledger): readonly Uint8Array[] =>
   Array.from({ length: Number(state.inbox_count) }, (_, index) => state.inbox.lookup(BigInt(index)));
 
 // The newest message for `grantId` among `entries` that the record vouches for

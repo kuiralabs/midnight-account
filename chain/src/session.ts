@@ -3,12 +3,12 @@
 // owner store. The device's use counter and the coin store are not kept
 // anywhere: both are recovered from chain.
 
-import { type Bytes32, type SealedCoin, fromHex, hexOf, sealInboxEntry, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
+import { type Bytes32, type SealedCoin, currentSecretFrom, fromHex, hexOf, sealInboxEntry, sealOwnerSecret, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
 import type { Connection } from './connect.ts';
 import { type OwnerDevice, recoverUseCounter } from './device.ts';
 import { ownerCalls } from './ownerCalls.ts';
-import type { IssuedResponse } from './mailbox.ts';
+import { type IssuedResponse, inboxEntries } from './mailbox.ts';
 import type { ChangeJson, OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { PRIVATE_STATE_ID } from './providers.ts';
 
@@ -53,12 +53,16 @@ export const ownerRecordOf = (store: OwnerStore): OwnerRecord => {
 // agent that cannot read the chain. Re-seals after a rotation go the same way.
 export type ResponseCourier = (response: IssuedResponse) => void;
 
-export type SessionOptions = { readonly courier?: ResponseCourier };
+// `deviceReadSecret` is this device's read key in the owner-device mailbox
+// (an X25519 secret the application keeps beside the device key): with it,
+// the session catches up on a rotation another device made, and lists the
+// device so later rotations reach it.
+export type SessionOptions = { readonly courier?: ResponseCourier; readonly deviceReadSecret?: Bytes32 };
 
 // The owner's session over a connection the caller made, to the account the
 // store's records name, signed by the owner's `device`: whoever pays the
 // fees, the owner's keys and records are the same.
-export const openSessionOver = async <C extends Connection>(connection: C, store: OwnerStore, device: OwnerDevice, { courier }: SessionOptions = {}) => {
+export const openSessionOver = async <C extends Connection>(connection: C, store: OwnerStore, device: OwnerDevice, { courier, deviceReadSecret }: SessionOptions = {}) => {
   let owner = ownerRecordOf(store);
   const writeOwner = (record: OwnerRecord): void => store.writeOwner(record);
   if (connection.address !== owner.contractAddress) {
@@ -69,16 +73,50 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
 
   const state = await readLedger();
   if (state.device_count > 0n) device.useCounter = recoverUseCounter(state, self, device.arm, device.pk);
-  // Promotes a rotation that landed since the record was last written.
+  const ownReadKey = deviceReadSecret === undefined ? undefined : hexOf(x25519PublicOf(deviceReadSecret));
+  // Promotes a rotation that landed since the record was last written: this
+  // device's own, or, sealed to this device in the owner-device mailbox,
+  // another device's.
   const syncEncryptionSecret = async (): Promise<void> => {
-    const matched = matchChain(owner, hexOf((await readLedger()).enc_key));
-    if (matched === undefined) throw new Error('no stored encryption secret matches enc_key on chain');
-    if (matched !== owner) {
-      owner = matched;
-      writeOwner(owner);
+    const current = await readLedger();
+    const matched = matchChain(owner, hexOf(current.enc_key));
+    if (matched !== undefined) {
+      if (matched !== owner) {
+        owner = matched;
+        writeOwner(owner);
+      }
+      return;
     }
+    const sealed = deviceReadSecret === undefined ? undefined : currentSecretFrom(deviceReadSecret, self, inboxEntries(current), current.enc_key);
+    if (sealed === undefined) throw new Error('no stored encryption secret matches enc_key on chain, and none was sealed to this device');
+    owner = { ...owner, encryptionSecret: hexOf(sealed), retiredEncryptionSecrets: [owner.encryptionSecret, ...(owner.retiredEncryptionSecrets ?? [])] };
+    writeOwner(owner);
   };
   await syncEncryptionSecret();
+
+  // Lists `readKey` (hex) among the account's owner devices, or drops it.
+  const listDeviceReadKey = (readKey: string): void => {
+    if ((owner.deviceReadKeys ?? []).includes(readKey)) return;
+    owner = { ...owner, deviceReadKeys: [...(owner.deviceReadKeys ?? []), readKey] };
+    writeOwner(owner);
+  };
+  const dropDeviceReadKey = (readKey: string): void => {
+    owner = { ...owner, deviceReadKeys: (owner.deviceReadKeys ?? []).filter((listed) => listed !== readKey) };
+    writeOwner(owner);
+  };
+  if (ownReadKey !== undefined) listDeviceReadKey(ownReadKey);
+
+  // The current secret sealed to every other owner device, then the debt cleared.
+  const resealToDevices = async (): Promise<void> => {
+    const encSecret = fromHex(owner.encryptionSecret, 32);
+    for (const readKey of (owner.deviceReadKeys ?? []).filter((listed) => listed !== ownReadKey)) {
+      await calls.appendInbox(sealOwnerSecret(fromHex(readKey, 32), self, encSecret));
+    }
+    owner = { ...owner, deviceResealPending: false };
+    writeOwner(owner);
+  };
+  // A rotation an interrupted run made, whose re-seal to the other devices it never finished.
+  if (owner.deviceResealPending === true) await resealToDevices();
 
   // MIP-0012 section 6.5: the inbox walk, into the store the witness reads.
   const refreshCoins = async (): Promise<readonly DiscoveredCoin[]> => {
@@ -126,14 +164,19 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     return stale.length;
   };
 
-  // MIP-0012 section 6.7: `rotate_enc_key`, then the re-encryption.
+  // MIP-0012 section 6.7: `rotate_enc_key`, then the re-encryption, then
+  // the new secret sealed to every other owner device. The re-seal is owed
+  // before the rotation is submitted, so an interruption never leaves a
+  // device without it.
   const rotateEncKey = async (): Promise<number> => {
     const next = x25519KeyPair();
-    owner = { ...owner, pendingEncryptionSecrets: [...(owner.pendingEncryptionSecrets ?? []), hexOf(next.secret)] };
+    owner = { ...owner, pendingEncryptionSecrets: [...(owner.pendingEncryptionSecrets ?? []), hexOf(next.secret)], deviceResealPending: true };
     writeOwner(owner);
     await calls.rotateEncKey(next.public);
     await syncEncryptionSecret();
-    return reencryptHoldings();
+    const reencrypted = await reencryptHoldings();
+    await resealToDevices();
+    return reencrypted;
   };
 
   // A change a crashed run left without its inbox entry.
@@ -153,5 +196,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     refreshCoins,
     reencryptHoldings,
     rotateEncKey,
+    listDeviceReadKey,
+    dropDeviceReadKey,
   };
 };

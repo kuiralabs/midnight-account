@@ -410,8 +410,10 @@ export const revokeEveryGrant = async (session: Session): Promise<void> => {
 // MIP-0013: another device added to the account by one already on it. The
 // contract adds only JubJub devices. The new device holds no secret of the
 // account's until it is given the records: adding it owes no rotation.
-export const addOwnerDevice = async (session: Session, newPk: Point): Promise<void> => {
+// Its read key is listed, so every later rotation reaches it.
+export const addOwnerDevice = async (session: Session, newPk: Point, newReadKey: Bytes32): Promise<void> => {
   await openRoster(session).finishInterrupted();
+  session.listDeviceReadKey(hexOf(newReadKey));
   await timedStep(session.context.progress, 'add-device', () => session.calls.addDevice(newPk));
 };
 
@@ -430,12 +432,14 @@ export type DeviceRemoval = { readonly removed: boolean };
 // interruption at any point still ends with it done. A device already
 // removed (an earlier run's removal landed) owes only that rotation. The
 // device removing is never the one removed, and never the last (AUTH-5).
-export const removeOwnerDevice = async (session: Session, arm: Arm, pk: Point): Promise<DeviceRemoval> => {
+// Its read key is dropped first, so the rotation's secret is never sealed to it.
+export const removeOwnerDevice = async (session: Session, arm: Arm, pk: Point, readKey: Bytes32): Promise<DeviceRemoval> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
   if (session.device.arm === arm && session.device.pk.x === pk.x && session.device.pk.y === pk.y) {
     throw new OwnDeviceRemovalError('a device does not remove itself: remove it from another device on the account');
   }
+  session.dropDeviceReadKey(hexOf(readKey));
   const state = await session.readLedger();
   let entry: Bytes32;
   try {

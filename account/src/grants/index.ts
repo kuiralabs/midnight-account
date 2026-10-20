@@ -5,4 +5,5 @@ export * from './recipes.ts';
 export * from './issuance.ts';
 export * from './viewSeal.ts';
 export * from './mailbox.ts';
+export * from './ownerMailbox.ts';
 export * from './messages.ts';
