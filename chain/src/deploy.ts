@@ -75,7 +75,7 @@ export const deployAccount = async (context: AccountContext, providers: AccountP
   if (store.readOwner() !== undefined) throw new AccountOnRecordError('the owner store already holds an account: deploy another account into a store of its own');
 
   const bootSalt = new Uint8Array(randomBytes(32));
-  const boot = sha256(bootCommitmentPreimage(device.arm, bootSalt, device.pk));
+  const boot = sha256(bootCommitmentPreimage(device, bootSalt));
   const encryption = accountEncryptionKeyPair();
 
   // The constructor's state, with every entry point, and the maintenance

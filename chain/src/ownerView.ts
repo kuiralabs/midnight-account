@@ -28,6 +28,6 @@ export const readOwnerView = async (network: Network, store: OwnerStore, device:
   const self = fromHex(address, 32);
   const ledger = await accountReader(network, address).readLedger();
   const coins = walkInbox(ledger, ownerSecretsOf(record), self, await readAccountZswap(network, address));
-  const useCounter = ledger.device_count > 0n ? recoverUseCounter(ledger, self, device.arm, device.pk) : undefined;
+  const useCounter = ledger.device_count > 0n ? recoverUseCounter(ledger, self, device) : undefined;
   return { address, ledger, coins, roster: store.readRoster(), useCounter };
 };

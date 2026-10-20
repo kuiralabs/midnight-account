@@ -19,7 +19,7 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
   const { account, self, readLedger } = connection;
   const authNonce = async (): Promise<bigint> => (await readLedger()).auth_nonce;
   const resync = async (): Promise<void> => {
-    device.useCounter = recoverUseCounter(await readLedger(), self, device.arm, device.pk);
+    device.useCounter = recoverUseCounter(await readLedger(), self, device);
   };
   // Runs one gated call, its failure classified; the counter is re-read
   // whether or not it landed, since a call can fail after its guaranteed part
@@ -34,11 +34,12 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
 
   return {
     // Activation is deterministic in the committed key and needs no signature
-    // (MIP-0013 section 3); the k1 arm takes the key as its two coordinates.
+    // (MIP-0013 section 3); the k1 arm takes the key as its two coordinates
+    // and the envelope its boot commitment binds.
     activate: async (bootSalt: Bytes32) =>
       device.arm === 'v1'
         ? classifying(() => account.callTx.activate_initial_device_with_jubjub(toJubjubPoint(device.pk), bootSalt))
-        : classifying(() => account.callTx.activate_initial_device_with_k256(...pointCoordinates(device.pk), bootSalt)),
+        : classifying(() => account.callTx.activate_initial_device_with_k256(...pointCoordinates(device.pk), BigInt(device.envelope), bootSalt)),
 
     withdrawUnshielded: async (color: Bytes32, amount: bigint, recipient: Bytes32) => {
       const call = { circuit: 'withdraw_unshielded', color, amount, recipient } as const;

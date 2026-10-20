@@ -72,7 +72,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   const calls = ownerCalls(connection, device);
 
   const state = await readLedger();
-  if (state.device_count > 0n) device.useCounter = recoverUseCounter(state, self, device.arm, device.pk);
+  if (state.device_count > 0n) device.useCounter = recoverUseCounter(state, self, device);
   const ownReadKey = deviceReadSecret === undefined ? undefined : hexOf(x25519PublicOf(deviceReadSecret));
   // Promotes a rotation that landed since the record was last written: this
   // device's own, or, sealed to this device in the owner-device mailbox,

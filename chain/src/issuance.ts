@@ -21,8 +21,8 @@
 // silently blinded, and every revocation still owing its rotation.
 
 import {
-  type Arm,
   type Bytes32,
+  type DeviceKey,
   type GrantScope,
   type Point,
   fromHex,
@@ -490,17 +490,17 @@ export type DeviceRemoval = { readonly removed: boolean };
 // removed (an earlier run's removal landed) owes only that rotation. The
 // device removing is never the one removed, and never the last (AUTH-5).
 // Its read key is dropped first, so the rotation's secret is never sealed to it.
-export const removeOwnerDevice = async (session: Session, arm: Arm, pk: Point, readKey: Bytes32): Promise<DeviceRemoval> => {
+export const removeOwnerDevice = async (session: Session, key: DeviceKey, readKey: Bytes32): Promise<DeviceRemoval> => {
   const roster = openRoster(session);
   await roster.finishInterrupted();
-  if (session.device.arm === arm && session.device.pk.x === pk.x && session.device.pk.y === pk.y) {
+  if (session.device.arm === key.arm && session.device.pk.x === key.pk.x && session.device.pk.y === key.pk.y) {
     throw new OwnDeviceRemovalError('a device does not remove itself: remove it from another device on the account');
   }
   session.dropDeviceReadKey(hexOf(readKey));
   const state = await session.readLedger();
   let entry: Bytes32;
   try {
-    entry = liveDeviceEntry(state, session.self, arm, pk);
+    entry = liveDeviceEntry(state, session.self, key);
   } catch (error) {
     if (!(error instanceof DeviceNotOnAccountError)) throw error;
     // Removed already, by a run that stopped before its rotation, which the roster still owes.
