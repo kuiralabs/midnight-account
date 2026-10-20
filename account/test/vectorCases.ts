@@ -33,14 +33,16 @@ import {
   pointFromWire,
   rpCommitPreimage,
   scopeDigestPreimage,
+  callerCommitPreimage,
   spentCommitPreimage,
 } from '../src/index.ts';
-import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
+import passport from './fixtures/passport-grants-v3.json' with { type: 'json' };
 
 type VectorArg = string | number | boolean | Readonly<Record<string, string>>;
 // Optional members are typed `undefined` where the JSON's shapes differ;
 // `arg` refuses a missing one.
-type Args = Readonly<Record<string, VectorArg | undefined>>;
+// An unpinned grant's vector names its caller as null.
+type Args = Readonly<Record<string, VectorArg | null | undefined>>;
 
 export type Vector = {
   readonly name: string;
@@ -62,7 +64,7 @@ export const fixtureKeyHex = (arm: Arm): string => FIXTURE_KEYS[arm].x_le + FIXT
 
 const arg = (args: Args, key: string): VectorArg => {
   const value = args[key];
-  if (value === undefined) throw new Error(`vector has no argument ${key}`);
+  if (value === undefined || value === null) throw new Error(`vector has no argument ${key}`);
   return value;
 };
 
@@ -195,6 +197,7 @@ export type ParsedVector =
   | { readonly kind: 'spent_commit'; readonly salt: Bytes32; readonly spent: bigint }
   | { readonly kind: 'rp_commit'; readonly salt: Bytes32; readonly rpIdHash: Bytes32 }
   | { readonly kind: 'scope_digest'; readonly scope: GrantScope }
+  | { readonly kind: 'caller_commit'; readonly salt: Bytes32; readonly caller: Bytes32 }
   | { readonly kind: 'envelope_digest'; readonly envelope: Envelope; readonly h: Bytes32 }
   | { readonly kind: 'grant_challenge'; readonly self: Bytes32; readonly signer: Signer; readonly grant: GrantRecord; readonly call: GrantCall }
   | { readonly kind: 'device_challenge'; readonly self: Bytes32; readonly signer: Signer; readonly call: LifecycleCall; readonly authNonce: bigint };
@@ -236,8 +239,12 @@ export const parseVector = ({ circuit, args }: Pick<Vector, 'circuit' | 'args'>)
           readPkHash: hex(args, 'read_pk_hash'),
           windowLen: int(args, 'window_len'),
           windowCap: int(args, 'window_cap'),
+          // An unpinned grant's vector names its caller as null.
+          ...(args.caller === null || args.caller === undefined ? {} : { caller: hex(args, 'caller') }),
         },
       };
+    case 'derive_grant_caller_commit':
+      return { kind: 'caller_commit', salt: hex(args, 'scope_salt'), caller: hex(args, 'caller') };
     case 'envelope_digest':
       return { kind: 'envelope_digest', envelope: envelopeOf(args), h: hex(args, 'challenge') };
   }
@@ -262,6 +269,8 @@ export const recipePreimage = (parsed: ParsedVector): Uint8Array => {
       return rpCommitPreimage(parsed.salt, parsed.rpIdHash);
     case 'scope_digest':
       return scopeDigestPreimage(parsed.scope);
+    case 'caller_commit':
+      return callerCommitPreimage(parsed.salt, parsed.caller);
     case 'envelope_digest':
       return envelopeMessage(parsed.envelope, parsed.h);
     case 'grant_challenge':

@@ -18,10 +18,16 @@ export const issueCall = (grantId: Bytes32, scope: GrantScope): DeviceCall => ({
 // The plaintext scope as `issue_grant_with_<a>` takes it, in section 4.2's
 // order, after the grant_id: four flags, color, recipient_kind, recipient,
 // max_coin_value, rp_id_hash, per_call_cap, cap, expires_at, read_pk_hash,
-// window_len, window_cap, scope_salt.
+// window_len, window_cap, then the caller revision's caller, as the
+// contract's Maybe<ContractAddress>, and scope_salt.
+export type CallerArgument = { readonly is_some: boolean; readonly value: { readonly bytes: Bytes32 } };
 export type IssueArguments = readonly [
-  Bytes32, boolean, boolean, boolean, boolean, Bytes32, bigint, Bytes32, bigint, Bytes32, bigint, bigint, bigint, Bytes32, bigint, bigint, Bytes32,
+  Bytes32, boolean, boolean, boolean, boolean, Bytes32, bigint, Bytes32, bigint, Bytes32, bigint, bigint, bigint, Bytes32, bigint, bigint, CallerArgument, Bytes32,
 ];
+
+// An absent caller is the zero address, as the contract's `none` carries it.
+export const callerArgument = (caller: Bytes32 | undefined): CallerArgument =>
+  caller === undefined ? { is_some: false, value: { bytes: new Uint8Array(32) } } : { is_some: true, value: { bytes: caller } };
 
 export const issueArguments = (grantId: Bytes32, scope: GrantScope): IssueArguments =>
   [
@@ -41,6 +47,7 @@ export const issueArguments = (grantId: Bytes32, scope: GrantScope): IssueArgume
     scope.readPkHash,
     scope.windowLen,
     scope.windowCap,
+    callerArgument(scope.caller),
     scope.salt,
   ] as const;
 
@@ -85,5 +92,6 @@ export const issueRuleRefusal = (scope: GrantScope): string | undefined => {
   const hasObject = !isZero(scope.object.color) || scope.object.recipientKind !== 0 || !isZero(scope.object.recipient)
     || scope.object.maxCoinValue !== 0n || scope.perCallCap !== 0n || scope.cap !== 0n;
   if (!spends && hasObject) return 'read-only scope with an object';
+  if (!spends && scope.caller !== undefined) return 'read-only scope with a caller';
   return undefined;
 };

@@ -7,8 +7,12 @@
 
 // Every assertion of the account contract.
 export const ACCOUNT_ASSERTIONS = [
+  'absent caller with an address',
   'already activated',
   'boot commitment is zero',
+  'caller commits to the zero sentinel',
+  'caller not a contract',
+  'caller not granted',
   'coin above max_coin_value',
   'coin of another color',
   'device already present',
@@ -35,6 +39,7 @@ export const ACCOUNT_ASSERTIONS = [
   'per-call cap above cap',
   'rate windows are reserved',
   'read scope without read_pk_hash',
+  'read-only scope with a caller',
   'read-only scope with an object',
   'recipient not granted',
   'shielded scope without read',

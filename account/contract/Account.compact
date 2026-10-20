@@ -4,9 +4,10 @@ import CompactStandardLibrary;
 
 // A personal account: MIP-0012 custody of unshielded and shielded tokens,
 // authorised by MIP-0013 device keys, with the scoped grants of the
-// scoped-grants draft (spec_version 2). Written from the text of those
-// documents (MIP-0012 and MIP-0013 as merged upstream, the grants and
-// signature-schemes drafts at Passport commit 55aa287), not from Passport's
+// scoped-grants draft (spec_version 3). Written from the text of those
+// documents (MIP-0012 and MIP-0013 as merged upstream, MIP-0030 for the k1
+// device and boot recipes, the grants draft's caller revision at Passport
+// commit cd34638, the signature-schemes draft at 55aa287), not from Passport's
 // contract. The seam instantiated here is MIP-0013's (MIP-0012 section 4).
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -47,6 +48,10 @@ export struct GrantScope {
   read_pk_hash: Bytes<32>;
   window_len: Uint<64>;
   window_cap: Uint<128>;
+  // Grants draft section 4.5, the caller revision: zero for a grant any caller
+  // may spend through, otherwise the salted commitment to the one contract
+  // that must call the account.
+  caller_commit: Bytes<32>;
 }
 
 export struct GrantRecord {
@@ -66,7 +71,7 @@ export ledger grant_generation: Uint<32>;
 
 constructor(boot: Bytes<32>, account_enc_key: Bytes<32>) {
   assert(boot != default<Bytes<32>>, "boot commitment is zero");
-  spec_version = 2;
+  spec_version = 3;
   boot_commitment = disclose(boot);
   enc_key = disclose(account_enc_key);
 }
@@ -295,13 +300,15 @@ pure circuit k1_coordinates(pk: Secp256k1Point): [Bytes<32>, Bytes<32>] {
   return [x, y];
 }
 
-export pure circuit device_entry_with_k256(self: ContractAddress, x: Bytes<32>, y: Bytes<32>, epoch: Uint<32>, use_counter: Uint<64>): Bytes<32> {
-  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<32>, Uint<64>]>(
-    [pad(32, "midnight:account:device:k1:v1"), self, x, y, epoch, use_counter]);
+// MIP-0030 section 2: the k1 device and boot commitments are v2, binding the
+// key's signature envelope, so a key is enrolled with the one envelope it signs in.
+export pure circuit device_entry_with_k256(self: ContractAddress, x: Bytes<32>, y: Bytes<32>, envelope: Uint<8>, epoch: Uint<32>, use_counter: Uint<64>): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Uint<8>, Uint<32>, Uint<64>]>(
+    [pad(32, "midnight:account:device:k1:v2"), self, x, y, envelope, epoch, use_counter]);
 }
 
-export pure circuit boot_commitment_with_k256(salt: Bytes<32>, x: Bytes<32>, y: Bytes<32>): Bytes<32> {
-  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:boot:k1:v1"), salt, x, y]);
+export pure circuit boot_commitment_with_k256(salt: Bytes<32>, x: Bytes<32>, y: Bytes<32>, envelope: Uint<8>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<8>]>([pad(32, "midnight:account:boot:k1:v2"), salt, x, y, envelope]);
 }
 
 
@@ -312,12 +319,14 @@ circuit verify_with_k256(pk: Secp256k1Point, h: Bytes<32>, sig: Secp256k1EcdsaSi
   assert(secp256k1EcdsaVerify(h, sig, pk), "invalid signature");
 }
 
-// The same gate on the k1 arm, over the key's coordinates.
-circuit authorise_with_k256(pk: Secp256k1Point, x: Bytes<32>, y: Bytes<32>, use_counter: Uint<64>, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
+// The same gate on the k1 arm, over the key's coordinates and its envelope.
+// MIP-0030 section 2: k1 never verifies the raw challenge, but its envelope's
+// digest of it; the envelope is the one the key's entry binds.
+circuit authorise_with_k256(pk: Secp256k1Point, x: Bytes<32>, y: Bytes<32>, envelope: Uint<8>, use_counter: Uint<64>, h: Bytes<32>, sig: Secp256k1EcdsaSignature): [] {
   roll_device_entry(
-    disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, use_counter)),
-    disclose(device_entry_with_k256(kernel.self(), x, y, device_epoch, (use_counter + 1) as Uint<64>)));
-  verify_with_k256(pk, h, sig);
+    disclose(device_entry_with_k256(kernel.self(), x, y, envelope, device_epoch, use_counter)),
+    disclose(device_entry_with_k256(kernel.self(), x, y, envelope, device_epoch, (use_counter + 1) as Uint<64>)));
+  verify_with_k256(pk, envelope_digest(envelope, h), sig);
   advance_auth();
 }
 
@@ -366,20 +375,32 @@ export pure circuit derive_grant_rp_commit(scope_salt: Bytes<32>, rp_id_hash: By
   return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:grant:rp:v1"), scope_salt, rp_id_hash]);
 }
 
+// Section 4.5, the caller revision: a pinned caller's commitment, or the
+// all-zero sentinel, never a hash, for none. An absent pin carries the zero
+// address, and a present one may not commit to the sentinel.
+export pure circuit derive_grant_caller_commit(scope_salt: Bytes<32>, caller: Maybe<ContractAddress>): Bytes<32> {
+  const h = persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>]>([pad(32, "midnight:account:grant:caller:v1"), scope_salt, caller.value.bytes]);
+  assert(caller.is_some || caller.value.bytes == default<Bytes<32>>, "absent caller with an address");
+  assert(!caller.is_some || h != default<Bytes<32>>, "caller commits to the zero sentinel");
+  return caller.is_some ? h : default<Bytes<32>>;
+}
+
 // The single element of `issue_grant`'s device challenge that covers the whole
-// plaintext scope (section 4.5); a Boolean is one byte.
+// plaintext scope (section 4.5, scope:v2: eighteen elements, `caller_commit`
+// last); a Boolean is one byte.
 export pure circuit derive_grant_scope_digest(
   scope_salt: Bytes<32>,
   op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
   color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>,
   per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>,
-  rp_id_hash: Bytes<32>, read_pk_hash: Bytes<32>, window_len: Uint<64>, window_cap: Uint<128>
+  rp_id_hash: Bytes<32>, read_pk_hash: Bytes<32>, window_len: Uint<64>, window_cap: Uint<128>,
+  caller_commit: Bytes<32>
 ): Bytes<32> {
-  return persistentHash<[Bytes<32>, Bytes<32>, Boolean, Boolean, Boolean, Boolean, Bytes<32>, Uint<8>, Bytes<32>, Uint<128>, Uint<128>, Uint<128>, Uint<64>, Bytes<32>, Bytes<32>, Uint<64>, Uint<128>]>(
-    [pad(32, "midnight:account:grant:scope:v1"), scope_salt,
+  return persistentHash<[Bytes<32>, Bytes<32>, Boolean, Boolean, Boolean, Boolean, Bytes<32>, Uint<8>, Bytes<32>, Uint<128>, Uint<128>, Uint<128>, Uint<64>, Bytes<32>, Bytes<32>, Uint<64>, Uint<128>, Bytes<32>]>(
+    [pad(32, "midnight:account:grant:scope:v2"), scope_salt,
      op_withdraw_unshielded, op_withdraw_shielded, op_withdraw_shielded_to_contract, read,
      color, recipient_kind, recipient, max_coin_value, per_call_cap, cap, expires_at,
-     rp_id_hash, read_pk_hash, window_len, window_cap]);
+     rp_id_hash, read_pk_hash, window_len, window_cap, caller_commit]);
 }
 
 // Section 3.1: the k1 grantee's digest selector. Both digests are computed on
@@ -596,6 +617,7 @@ struct PlaintextScope {
   read_pk_hash: Bytes<32>;
   window_len: Uint<64>;
   window_cap: Uint<128>;
+  caller: Maybe<ContractAddress>;
   scope_salt: Bytes<32>;
 }
 
@@ -604,7 +626,8 @@ pure circuit scope_digest_of(p: PlaintextScope): Bytes<32> {
   return derive_grant_scope_digest(p.scope_salt,
     p.op_withdraw_unshielded, p.op_withdraw_shielded, p.op_withdraw_shielded_to_contract, p.read,
     p.color, p.recipient_kind, p.recipient, p.max_coin_value, p.per_call_cap, p.cap, p.expires_at,
-    p.rp_id_hash, p.read_pk_hash, p.window_len, p.window_cap);
+    p.rp_id_hash, p.read_pk_hash, p.window_len, p.window_cap,
+    derive_grant_caller_commit(p.scope_salt, p.caller));
 }
 
 // Section 5.1, asserted in the order listed there. Rule 7 makes a read-only
@@ -620,6 +643,8 @@ pure circuit assert_issue_rules(p: PlaintextScope): [] {
   assert(spends || (p.color == default<Bytes<32>> && p.recipient_kind == 0 && p.recipient == default<Bytes<32>>
                     && p.max_coin_value == 0 && p.per_call_cap == 0 && p.cap == 0),
          "read-only scope with an object");
+  // The caller revision, rule 7: a read-only grant pins no caller.
+  assert(spends || !p.caller.is_some, "read-only scope with a caller");
 }
 
 circuit issue_grant_body(grant_id: Bytes<32>, p: PlaintextScope): [] {
@@ -652,7 +677,8 @@ circuit issue_grant_body(grant_id: Bytes<32>, p: PlaintextScope): [] {
       rp_commit: disclose(derive_grant_rp_commit(p.scope_salt, p.rp_id_hash)),
       read_pk_hash: disclose(p.read_pk_hash),
       window_len: disclose(p.window_len),
-      window_cap: disclose(p.window_cap)
+      window_cap: disclose(p.window_cap),
+      caller_commit: disclose(derive_grant_caller_commit(p.scope_salt, p.caller))
     }
   });
 }
@@ -734,6 +760,17 @@ circuit check_spend_scope(
   assert(wide <= g.scope.cap, "over the cap");
   assert(o.recipient_kind == 0 || (o.recipient_kind == twin_kind && o.pinned_recipient == recipient), "recipient not granted");
   return wide as Uint<128>;
+}
+
+// Section 6.2.1: a grant pinned to a calling contract admits only that
+// contract, as the ledger names the immediate caller; an unpinned grant never
+// reads the caller, so a top-level call is not refused for having none.
+circuit check_caller(g: GrantRecord, o: GrantOpening): [] {
+  if (g.scope.caller_commit != default<Bytes<32>>) {
+    const caller = kernel.caller();
+    assert(caller.is_some && caller.value.is_left, "caller not a contract");
+    assert(derive_grant_caller_commit(o.scope_salt, some<ContractAddress>(caller.value.left)) == g.scope.caller_commit, "caller not granted");
+  }
 }
 
 // The shielded twins' further predicates: the coin actually consumed stays
@@ -820,11 +857,12 @@ export circuit activate_initial_device_with_jubjub(pk: JubjubPoint, salt: Bytes<
 
 // No signature is checked here, so the key arrives as the two coordinates the
 // commitment binds, its wire form, without the cost of decoding a point.
-export circuit activate_initial_device_with_k256(x: Bytes<32>, y: Bytes<32>, salt: Bytes<32>): [] {
+export circuit activate_initial_device_with_k256(x: Bytes<32>, y: Bytes<32>, envelope: Uint<8>, salt: Bytes<32>): [] {
   assert_dormant();
   assert_not_infinity(x, y);
-  assert(boot_commitment_with_k256(salt, x, y) == boot_commitment, "not the committed key");
-  install_initial_device(device_entry_with_k256(kernel.self(), x, y, 0, 0));
+  assert(envelope <= 1, "envelope is not filed");
+  assert(boot_commitment_with_k256(salt, x, y, envelope) == boot_commitment, "not the committed key");
+  install_initial_device(device_entry_with_k256(kernel.self(), x, y, envelope, 0, 0));
 }
 
 // ── Challenges of the JubJub device arm (MIP-0013 section 5.1) ───────────────
@@ -1042,7 +1080,7 @@ export circuit issue_grant_with_jubjub(
   op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
   color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>, rp_id_hash: Bytes<32>,
   per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>, read_pk_hash: Bytes<32>,
-  window_len: Uint<64>, window_cap: Uint<128>, scope_salt: Bytes<32>,
+  window_len: Uint<64>, window_cap: Uint<128>, caller: Maybe<ContractAddress>, scope_salt: Bytes<32>,
   pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
 ): [] {
   const p = PlaintextScope {
@@ -1050,7 +1088,7 @@ export circuit issue_grant_with_jubjub(
     op_withdraw_shielded_to_contract: op_withdraw_shielded_to_contract, read: read,
     color: color, recipient_kind: recipient_kind, recipient: recipient, max_coin_value: max_coin_value,
     rp_id_hash: rp_id_hash, per_call_cap: per_call_cap, cap: cap, expires_at: expires_at,
-    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, scope_salt: scope_salt
+    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, caller: caller, scope_salt: scope_salt
   };
   authorise_with_jubjub(pk, use_counter,
     challenge_issue_grant_with_jubjub(kernel.self(), sig_r, pk, grant_id, scope_digest_of(p), auth_nonce, grind_nonce), sig_r, sig_s);
@@ -1079,67 +1117,67 @@ export circuit revoke_all_grants_with_jubjub(
 
 export circuit withdraw_unshielded_with_k256(
   color: Bytes<32>, amount: Uint<128>, recipient: UserAddress,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_unshielded_with_k256(kernel.self(), x, y, color, amount, recipient, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_withdraw_unshielded_with_k256(kernel.self(), x, y, color, amount, recipient, auth_nonce), sig);
   release_unshielded(disclose(color), disclose(amount), disclose(recipient));
 }
 
 export circuit withdraw_shielded_with_k256(
   recipient: ZswapCoinPublicKey, color: Bytes<32>, amount: Uint<128>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): Maybe<ShieldedCoinInfo> {
   const [x, y] = k1_coordinates(pk);
   const coin = held_coin(color);
-  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_shielded_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_withdraw_shielded_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
   return disclose(release_shielded(coin, color, left<ZswapCoinPublicKey, ContractAddress>(recipient), amount).change);
 }
 
 export circuit withdraw_shielded_to_contract_with_k256(
   recipient: ContractAddress, color: Bytes<32>, amount: Uint<128>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [ShieldedCoinInfo, Maybe<ShieldedCoinInfo>] {
   const [x, y] = k1_coordinates(pk);
   const coin = held_coin(color);
-  authorise_with_k256(pk, x, y, use_counter, challenge_withdraw_shielded_to_contract_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_withdraw_shielded_to_contract_with_k256(kernel.self(), x, y, recipient, color, amount, coin, auth_nonce), sig);
   const result = release_shielded(coin, color, right<ZswapCoinPublicKey, ContractAddress>(recipient), amount);
   return disclose([result.sent, result.change]);
 }
 
 export circuit add_device_with_k256(
   new_pk: JubjubPoint,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_add_device_with_k256(kernel.self(), x, y, new_pk, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_add_device_with_k256(kernel.self(), x, y, new_pk, auth_nonce), sig);
   add_jubjub_device(new_pk);
 }
 
 export circuit remove_device_with_k256(
   entry: Bytes<32>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_remove_device_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_remove_device_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   remove_device_entry(disclose(entry));
 }
 
 export circuit rotate_enc_key_with_k256(
   new_key: Bytes<32>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_rotate_enc_key_with_k256(kernel.self(), x, y, new_key, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_rotate_enc_key_with_k256(kernel.self(), x, y, new_key, auth_nonce), sig);
   enc_key = disclose(new_key);
 }
 
 export circuit append_inbox_with_k256(
   entry: Bytes<192>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   append_inbox_entry(disclose(entry));
 }
 
@@ -1150,8 +1188,8 @@ export circuit issue_grant_with_k256(
   op_withdraw_unshielded: Boolean, op_withdraw_shielded: Boolean, op_withdraw_shielded_to_contract: Boolean, read: Boolean,
   color: Bytes<32>, recipient_kind: Uint<8>, recipient: Bytes<32>, max_coin_value: Uint<128>, rp_id_hash: Bytes<32>,
   per_call_cap: Uint<128>, cap: Uint<128>, expires_at: Uint<64>, read_pk_hash: Bytes<32>,
-  window_len: Uint<64>, window_cap: Uint<128>, scope_salt: Bytes<32>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  window_len: Uint<64>, window_cap: Uint<128>, caller: Maybe<ContractAddress>, scope_salt: Bytes<32>,
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
   const p = PlaintextScope {
@@ -1159,26 +1197,26 @@ export circuit issue_grant_with_k256(
     op_withdraw_shielded_to_contract: op_withdraw_shielded_to_contract, read: read,
     color: color, recipient_kind: recipient_kind, recipient: recipient, max_coin_value: max_coin_value,
     rp_id_hash: rp_id_hash, per_call_cap: per_call_cap, cap: cap, expires_at: expires_at,
-    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, scope_salt: scope_salt
+    read_pk_hash: read_pk_hash, window_len: window_len, window_cap: window_cap, caller: caller, scope_salt: scope_salt
   };
-  authorise_with_k256(pk, x, y, use_counter, challenge_issue_grant_with_k256(kernel.self(), x, y, grant_id, scope_digest_of(p), auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_issue_grant_with_k256(kernel.self(), x, y, grant_id, scope_digest_of(p), auth_nonce), sig);
   issue_grant_body(grant_id, p);
 }
 
 export circuit revoke_grant_with_k256(
   grant_id: Bytes<32>,
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_revoke_grant_with_k256(kernel.self(), x, y, grant_id, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_revoke_grant_with_k256(kernel.self(), x, y, grant_id, auth_nonce), sig);
   revoke_grant_body(grant_id);
 }
 
 export circuit revoke_all_grants_with_k256(
-  pk: Secp256k1Point, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
 ): [] {
   const [x, y] = k1_coordinates(pk);
-  authorise_with_k256(pk, x, y, use_counter, challenge_revoke_all_grants_with_k256(kernel.self(), x, y, auth_nonce), sig);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_revoke_all_grants_with_k256(kernel.self(), x, y, auth_nonce), sig);
   revoke_all_grants_body();
 }
 
@@ -1199,6 +1237,7 @@ export circuit withdraw_unshielded_with_grant_jubjub(
   const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
   const g = live_grant(id);
   assert(g.scope.op_withdraw_unshielded, "operation not granted");
+  check_caller(g, o);
   const new_spent = check_spend_scope(g, o, color, amount, recipient_kind_user_address(), recipient.bytes);
   verify_grant_with_jubjub(pk,
     challenge_withdraw_unshielded_with_grant_jubjub(kernel.self(), sig_r, pk, id, g.issued_at, color, amount, recipient.bytes, g.nonce, grind_nonce),
@@ -1218,6 +1257,7 @@ export circuit withdraw_shielded_with_grant_jubjub(
   const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
   const g = live_grant(id);
   assert(g.scope.op_withdraw_shielded, "operation not granted");
+  check_caller(g, o);
   const coin = held_coin(color);
   const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_zswap_coin_public_key(), recipient.bytes);
   check_shielded_scope(coin, o, enc_pk);
@@ -1241,6 +1281,7 @@ export circuit withdraw_shielded_to_contract_with_grant_jubjub(
   const id = disclose(derive_grant_id_with_jubjub(kernel.self(), pk, origin_hash, slot));
   const g = live_grant(id);
   assert(g.scope.op_withdraw_shielded_to_contract, "operation not granted");
+  check_caller(g, o);
   const coin = held_coin(color);
   const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_contract_address(), recipient.bytes);
   check_shielded_scope(coin, o, enc_pk);
@@ -1267,6 +1308,7 @@ export circuit withdraw_unshielded_with_grant_k256(
   const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
   const g = live_grant(id);
   assert(g.scope.op_withdraw_unshielded, "operation not granted");
+  check_caller(g, o);
   const new_spent = check_spend_scope(g, o, color, amount, recipient_kind_user_address(), recipient.bytes);
   verify_grant_with_k256(pk, envelope,
     challenge_withdraw_unshielded_with_grant_k256(kernel.self(), x, y, id, g.issued_at, color, amount, recipient.bytes, g.nonce), sig);
@@ -1283,6 +1325,7 @@ export circuit withdraw_shielded_with_grant_k256(
   const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
   const g = live_grant(id);
   assert(g.scope.op_withdraw_shielded, "operation not granted");
+  check_caller(g, o);
   const coin = held_coin(color);
   const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_zswap_coin_public_key(), recipient.bytes);
   check_shielded_scope(coin, o, enc_pk);
@@ -1303,6 +1346,7 @@ export circuit withdraw_shielded_to_contract_with_grant_k256(
   const [id, x, y] = grant_id_with_k256(pk, envelope, origin_hash, slot);
   const g = live_grant(id);
   assert(g.scope.op_withdraw_shielded_to_contract, "operation not granted");
+  check_caller(g, o);
   const coin = held_coin(color);
   const new_spent = check_spend_scope(g, o, coin.color, amount, recipient_kind_contract_address(), recipient.bytes);
   check_shielded_scope(coin, o, enc_pk);

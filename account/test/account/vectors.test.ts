@@ -7,10 +7,10 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type LifecycleCall, type Signer, hexOf, pointCoordinates } from '../../src/index.ts';
+import { type LifecycleCall, type Signer, callerCommitOf, hexOf, pointCoordinates } from '../../src/index.ts';
 import { pureCircuits } from '../../contract/managed/Account/contract/index.js';
 import { type ParsedVector, type Vector, parseVector } from '../vectorCases.ts';
-import passport from '../fixtures/passport-grants-e1.json' with { type: 'json' };
+import passport from '../fixtures/passport-grants-v3.json' with { type: 'json' };
 import { toRuntimeCoin, toRuntimePoint, toRuntimeSecp256k1 } from './runtime.ts';
 
 const vectors: readonly Vector[] = passport.vectors;
@@ -96,8 +96,11 @@ const compiledDigest = (parsed: ParsedVector): Uint8Array => {
         scope.object.color, BigInt(scope.object.recipientKind), scope.object.recipient, scope.object.maxCoinValue,
         scope.perCallCap, scope.cap, scope.expiresAt,
         scope.rpIdHash, scope.readPkHash, scope.windowLen, scope.windowCap,
+        callerCommitOf(scope.salt, scope.caller),
       );
     }
+    case 'caller_commit':
+      return pureCircuits.derive_grant_caller_commit(parsed.salt, { is_some: true, value: { bytes: parsed.caller } });
     case 'envelope_digest':
       return pureCircuits.envelope_digest(BigInt(parsed.envelope), parsed.h);
     case 'grant_challenge':

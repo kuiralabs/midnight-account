@@ -13,7 +13,8 @@ The design's own process asks for a second, independent implementation.
 This repository aims to be one. Everything here is written from the text of
 those documents, never from Passport's code:
 - MIP-0012 and MIP-0013 as merged upstream, at midnight-improvement-proposals commit `078a5a7`
-- the two drafts at Passport commit `55aa287`
+- MIP-0030's k1 device and boot recipes (v2, binding the key's envelope)
+- the signature-schemes draft at Passport commit `55aa287`, and the scoped-grants draft with its caller revision at `cd34638`
 
 ## Where it stands
 

@@ -5,7 +5,7 @@
 // evidence that the two agree byte for byte.
 
 import { randomBytes } from 'node:crypto';
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type { PublicAddress, WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import {
   type Bytes32,
   type DeviceCall,
@@ -96,7 +96,7 @@ export class Account<Boot extends Device = JubjubDevice> {
 
   static async bornOn<B extends Device>(bootDevice: B, { encKey = new Uint8Array(randomBytes(32)), time = 0 }: DeployOptions = {}): Promise<Account<B>> {
     const salt = new Uint8Array(randomBytes(32));
-    const boot = sha256(bootCommitmentPreimage(bootDevice.arm, salt, bootDevice.pk));
+    const boot = sha256(bootCommitmentPreimage(bootDevice, salt));
     // Every account at its own address, as on a chain; the dry simulator's
     // default gives every contract the same one.
     const address = hexOf(new Uint8Array(randomBytes(32)));
@@ -123,12 +123,12 @@ export class Account<Boot extends Device = JubjubDevice> {
     if (boot.arm === 'v1') {
       await this.circuits.activate_initial_device_with_jubjub(toRuntimePoint(boot.pk), this.bootSalt);
     } else {
-      await this.circuits.activate_initial_device_with_k256(...pointCoordinates(boot.pk), this.bootSalt);
+      await this.circuits.activate_initial_device_with_k256(...pointCoordinates(boot.pk), BigInt(boot.envelope), this.bootSalt);
     }
   }
 
   deviceEntry(device: Device, useCounter = device.useCounter, epoch?: bigint): Promise<Bytes32> {
-    return this.state().then((s) => sha256(deviceEntryPreimage(this.self, device.arm, device.pk, epoch ?? s.device_epoch, useCounter)));
+    return this.state().then((s) => sha256(deviceEntryPreimage(this.self, device, epoch ?? s.device_epoch, useCounter)));
   }
 
   // Signs `call` for `device` at the account's current `auth_nonce`, without
@@ -181,6 +181,12 @@ export class Account<Boot extends Device = JubjubDevice> {
     const result = await run(await this.authoriseGrant(grantee, call));
     grantee.spent += call.amount;
     return result;
+  }
+
+  // Runs `call` as the ledger runs a call from `caller`, which
+  // `kernel.caller()` names (grants draft section 6.2.1).
+  calledBy<T>(caller: PublicAddress, call: () => Promise<T>): Promise<T> {
+    return this.sim.calledBy(caller, call);
   }
 
   async holdCoin(coin: HeldCoin): Promise<void> {

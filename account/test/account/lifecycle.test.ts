@@ -8,10 +8,10 @@ import { JubjubDevice } from './devices.ts';
 import { toRuntimePoint } from './runtime.ts';
 
 describe('deploy and activation', () => {
-  it('deploys dormant: spec_version 2, no devices, the boot commitment stored', async () => {
+  it('deploys dormant: spec_version 3, no devices, the boot commitment stored', async () => {
     const account = await Account.deploy();
     const state = await account.state();
-    assert.equal(state.spec_version, 2n);
+    assert.equal(state.spec_version, 3n);
     assert.equal(state.device_count, 0n);
     assert.equal(state.auth_nonce, 0n);
     assert.equal(state.round, 0n);

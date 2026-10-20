@@ -91,9 +91,9 @@ describe('the k1 seam', () => {
 
   it('refuses an identity-flagged key carrying the registered key’s coordinates', async () => {
     await account.circuits.deposit_unshielded(NIGHT, 10n);
-    const [pk, counter, sig] = await account.authorise(account.bootDevice, withdrawal(10n));
+    const [pk, envelope, counter, sig] = await account.authorise(account.bootDevice, withdrawal(10n));
     await assert.rejects(
-      account.circuits.withdraw_unshielded_with_k256(NIGHT, 10n, ALICE, { x: pk.x, y: pk.y, identity: true }, counter, sig),
+      account.circuits.withdraw_unshielded_with_k256(NIGHT, 10n, ALICE, { x: pk.x, y: pk.y, identity: true }, envelope, counter, sig),
       /point at infinity/,
     );
   });

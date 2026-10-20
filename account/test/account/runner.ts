@@ -5,7 +5,7 @@
 // block time, call circuits, read the ledger, change the private state, and
 // name the contract calling the account, as `kernel.caller()` reads it.
 
-import { type CircuitContext, createCircuitContext, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
+import { type CircuitContext, type PublicAddress, type QueryContext, createCircuitContext, createConstructorContext } from '@midnight-ntwrk/compact-runtime';
 
 // The impure circuits as a test calls them: the arguments only, the result awaited.
 export type CircuitsOf<C> = {
@@ -74,6 +74,27 @@ export class ContractRunner<PS, L, C> {
       time,
     });
     return new ContractRunner(contract, context, contractAddress, ledgerOf);
+  }
+
+  // Runs `call` with the ledger naming `caller` as the account's immediate
+  // caller, as `kernel.caller()` reads it, then calls are top-level again.
+  async calledBy<T>(caller: PublicAddress, call: () => Promise<T>): Promise<T> {
+    this.#setCaller(caller);
+    try {
+      return await call();
+    } finally {
+      this.#setCaller(undefined);
+    }
+  }
+
+  #setCaller(caller: PublicAddress | undefined): void {
+    const name = (query: QueryContext): void => {
+      const { caller: _previous, ...block } = query.block;
+      query.block = caller === undefined ? block : { ...block, caller };
+    };
+    name(this.#context.callContext.currentQueryContext);
+    const own = this.#context.queryContexts[this.contractAddress];
+    if (own !== undefined && own !== this.#context.callContext.currentQueryContext) name(own);
   }
 
   async getPublicState(): Promise<L> {

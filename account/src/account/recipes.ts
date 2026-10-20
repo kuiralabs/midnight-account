@@ -1,12 +1,13 @@
 // The byte recipes of a MIP-0012/MIP-0013 account, written from the text:
-// device entries and boot commitments (MIP-0013 section 3; schemes draft 3.1
-// for the ECDSA arms), and the challenge every device-gated call is signed
+// device entries and boot commitments (MIP-0013 section 3; MIP-0030 section 2
+// for the k1 arm), and the challenge every device-gated call is signed
 // over (MIP-0013 section 5.1; schemes draft 2.2). The digest of each preimage
 // is its SHA-256, so a device needs no compiled module.
 
-import { type Bytes32, bytes32, concat, fixedWidth, pad, sha256, u128, u32, u64 } from '../crypto/bytes.ts';
+import { type Bytes32, bytes32, concat, fixedWidth, pad, sha256, u8, u128, u32, u64 } from '../crypto/bytes.ts';
 import type { Arm, Point } from '../crypto/curves.ts';
 import { pointElement } from '../crypto/wire.ts';
+import { type Envelope, assertEnvelope } from '../grants/envelope.ts';
 
 // A raw tag used as a tuple element is padded to 32 bytes; a domain tag that
 // is hashed first is padded to 64.
@@ -24,8 +25,15 @@ export const dst = (tag: string): Bytes32 => sha256(pad(DST_PAD, tag));
 
 // The tag names the circuit without its arm suffix; the arm is the marker.
 export const deviceAuthTag = (arm: Arm, circuit: string): string => `midnight:account:auth:${ARM_MARKER[arm]}v1:${circuit}`;
-export const deviceEntryTag = (arm: Arm): string => `midnight:account:device:${ARM_MARKER[arm]}v1`;
-export const bootTag = (arm: Arm): string => `midnight:account:boot:${ARM_MARKER[arm]}v1`;
+// MIP-0030 section 2: the k1 entry and boot recipes are v2, binding the
+// key's envelope; the JubJub arm's stay v1.
+const KEY_RECIPE_VERSION: Readonly<Record<Arm, string>> = { k1: 'v2', v1: 'v1' };
+export const deviceEntryTag = (arm: Arm): string => `midnight:account:device:${ARM_MARKER[arm]}${KEY_RECIPE_VERSION[arm]}`;
+export const bootTag = (arm: Arm): string => `midnight:account:boot:${ARM_MARKER[arm]}${KEY_RECIPE_VERSION[arm]}`;
+
+// An owner device's key as the account enrols it: a k1 key with the one
+// envelope it signs in (MIP-0030 section 2), a JubJub key alone.
+export type DeviceKey = { readonly arm: 'k1'; readonly pk: Point; readonly envelope: Envelope } | { readonly arm: 'v1'; readonly pk: Point };
 
 // MIP-0012 section 6.4: an InboxEntry is a fixed 192-byte container.
 export const INBOX_ENTRY_BYTES = 192;
@@ -123,9 +131,13 @@ export const accountChallengePreimage = (self: Bytes32, signer: Signer, call: Ac
   deviceChallengePreimageOf(self, signer, call.circuit, accountCallElements(call), authNonce);
 
 // The single-use device entry of a key at a use counter, and the boot
-// commitment; keys bind as their two coordinates on every arm.
-export const deviceEntryPreimage = (self: Bytes32, arm: Arm, pk: Point, epoch: bigint, useCounter: bigint): Uint8Array =>
-  concat(pad(TAG_PAD, deviceEntryTag(arm)), bytes32(self, 'self'), pointElement(pk), u32(epoch), u64(useCounter));
+// commitment; keys bind as their two coordinates on every arm, and a k1 key
+// its envelope after them.
+const keyElements = (key: DeviceKey): Uint8Array =>
+  key.arm === 'k1' ? concat(pointElement(key.pk), u8(assertEnvelope(key.envelope))) : pointElement(key.pk);
 
-export const bootCommitmentPreimage = (arm: Arm, salt: Bytes32, pk: Point): Uint8Array =>
-  concat(pad(TAG_PAD, bootTag(arm)), bytes32(salt, 'salt'), pointElement(pk));
+export const deviceEntryPreimage = (self: Bytes32, key: DeviceKey, epoch: bigint, useCounter: bigint): Uint8Array =>
+  concat(pad(TAG_PAD, deviceEntryTag(key.arm)), bytes32(self, 'self'), keyElements(key), u32(epoch), u64(useCounter));
+
+export const bootCommitmentPreimage = (key: DeviceKey, salt: Bytes32): Uint8Array =>
+  concat(pad(TAG_PAD, bootTag(key.arm)), bytes32(salt, 'salt'), keyElements(key));

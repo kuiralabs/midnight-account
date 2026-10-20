@@ -63,6 +63,10 @@ export type GrantScope = {
   readonly readPkHash: Bytes32;
   readonly windowLen: bigint;
   readonly windowCap: bigint;
+  // Section 4.5, the caller revision: the one contract that must call the
+  // account to spend under the grant, or absent for any caller. The record
+  // keeps only its salted commitment (callerCommitOf).
+  readonly caller?: Bytes32;
 };
 
 // Section 6.1: a grant admits exactly the account's three withdrawals.
@@ -106,7 +110,8 @@ const ORIGIN_TAG = 'midnight:account:grant:origin:v1';
 const OBJECT_TAG = 'midnight:account:grant:obj:v1';
 const SPENT_TAG = 'midnight:account:grant:spent:v1';
 const RP_TAG = 'midnight:account:grant:rp:v1';
-const SCOPE_TAG = 'midnight:account:grant:scope:v1';
+const SCOPE_TAG = 'midnight:account:grant:scope:v2';
+const CALLER_TAG = 'midnight:account:grant:caller:v1';
 
 // Section 4.4. The caller hands in a `client_id` already normalised; one that
 // is not is refused rather than normalised here (see clientId.ts). Unlike the
@@ -147,6 +152,23 @@ export const spentCommitPreimage = (salt: Bytes32, spent: bigint): Uint8Array =>
 export const rpCommitPreimage = (salt: Bytes32, rpIdHash: Bytes32): Uint8Array =>
   concat(pad(TAG_PAD, RP_TAG), bytes32(salt, 'scope_salt'), bytes32(rpIdHash, 'rp_id_hash'));
 
+// Section 4.5, the caller revision: a pinned caller's commitment. An unpinned
+// grant's `caller_commit` is the all-zero sentinel, not a hash.
+export const callerCommitPreimage = (salt: Bytes32, caller: Bytes32): Uint8Array =>
+  concat(pad(TAG_PAD, CALLER_TAG), bytes32(salt, 'scope_salt'), bytes32(caller, 'caller'));
+
+export const NO_CALLER: Bytes32 = new Uint8Array(32);
+
+// The `caller_commit` of a scope: the commitment to `caller`, or zero for none.
+// A pin whose commitment would be the zero sentinel is refused (section 4.5).
+export const callerCommitOf = (salt: Bytes32, caller: Bytes32 | undefined): Bytes32 => {
+  if (caller === undefined) return NO_CALLER;
+  const commit = sha256(callerCommitPreimage(salt, caller));
+  if (commit.every((byte) => byte === 0)) throw new Error('invalid_request: a caller pin may not commit to the zero sentinel');
+  return commit;
+};
+
+// Section 4.5: eighteen elements, `caller_commit` last (scope:v2).
 export const scopeDigestPreimage = (scope: GrantScope): Uint8Array =>
   concat(
     pad(TAG_PAD, SCOPE_TAG),
@@ -163,6 +185,7 @@ export const scopeDigestPreimage = (scope: GrantScope): Uint8Array =>
     bytes32(scope.readPkHash, 'read_pk_hash'),
     u64(scope.windowLen),
     u128(scope.windowCap),
+    bytes32(callerCommitOf(scope.salt, scope.caller), 'caller_commit'),
   );
 
 // Section 6.3: the operation's arguments in declaration order, then the

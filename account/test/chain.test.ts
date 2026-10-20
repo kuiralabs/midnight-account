@@ -23,7 +23,7 @@ import {
   verifyK1Grant,
 } from '../src/index.ts';
 import { fixtureKeyHex, k1SignatureCase } from './vectorCases.ts';
-import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
+import passport from './fixtures/passport-grants-v3.json' with { type: 'json' };
 
 const { fixtures } = passport;
 const self = fromHex(fixtures.self, 32);

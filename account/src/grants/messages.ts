@@ -171,6 +171,8 @@ export type ScopeJson = {
   readonly readPkHash: string;
   readonly windowLen: string;
   readonly windowCap: string;
+  // The pinned calling contract; absent for a grant any caller may spend through.
+  readonly caller?: string;
 };
 
 export const scopeToJson = (scope: GrantScope): ScopeJson => ({
@@ -192,6 +194,7 @@ export const scopeToJson = (scope: GrantScope): ScopeJson => ({
   readPkHash: hexOf(scope.readPkHash),
   windowLen: scope.windowLen.toString(),
   windowCap: scope.windowCap.toString(),
+  ...(scope.caller === undefined ? {} : { caller: hexOf(scope.caller) }),
 });
 
 export const scopeFromJson = (json: ScopeJson): GrantScope => ({
@@ -213,6 +216,7 @@ export const scopeFromJson = (json: ScopeJson): GrantScope => ({
   readPkHash: fromHex(json.readPkHash, 32),
   windowLen: BigInt(json.windowLen),
   windowCap: BigInt(json.windowCap),
+  ...(json.caller === undefined ? {} : { caller: fromHex(json.caller, 32) }),
 });
 
 // ── The response ────────────────────────────────────────────────────────────

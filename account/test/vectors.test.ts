@@ -23,13 +23,13 @@ import {
   verifyV1,
 } from '../src/index.ts';
 import { dstTagFor, fixtureKeyHex, jubjubSignatureCase, k1SignatureCase, preimageFor, type Vector } from './vectorCases.ts';
-import passport from './fixtures/passport-grants-e1.json' with { type: 'json' };
+import passport from './fixtures/passport-grants-v3.json' with { type: 'json' };
 
 const vectors: readonly Vector[] = passport.vectors;
 
 describe("Passport's scoped-grant vectors", () => {
-  it('has the 34 vectors the draft describes', () => {
-    assert.equal(vectors.length, 34);
+  it('has the 36 vectors of the caller revision (scope:v2)', () => {
+    assert.equal(vectors.length, 36);
   });
 
   describe('fixtures derive as the text says', () => {

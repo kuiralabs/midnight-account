@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { beforeEach, describe, it } from 'node:test';
 import { secp256k1 } from '@noble/curves/secp256k1.js';
-import { type HeldCoin, deviceChallengePreimage, envelopeDigest, sha256, signK1Digest } from '../../src/index.ts';
+import { type HeldCoin, deviceChallengePreimage, envelopeDigest, pointCoordinates, sha256, signK1Digest } from '../../src/index.ts';
 import { Account } from './AccountSimulator.ts';
 import { JubjubDevice, K256Device } from './devices.ts';
 import { ALICE, BOB, COLOR, NIGHT, inboxEntry, withdrawal } from './fixtures.ts';
@@ -32,9 +32,16 @@ describe('an account born on a k1 key', () => {
 
   it('refuses to activate the point at infinity, before the commitment is consulted', async () => {
     await assert.rejects(
-      account.circuits.activate_initial_device_with_k256(new Uint8Array(32), new Uint8Array(32), account.bootSalt),
+      account.circuits.activate_initial_device_with_k256(new Uint8Array(32), new Uint8Array(32), 0n, account.bootSalt),
       /point at infinity/,
     );
+    assert.equal((await account.state()).device_count, 0n);
+  });
+
+  it('refuses to activate the committed key under an envelope its commitment does not bind, or one not filed', async () => {
+    const [x, y] = pointCoordinates(cli.pk);
+    await assert.rejects(account.circuits.activate_initial_device_with_k256(x, y, 1n, account.bootSalt), /not the committed key/);
+    await assert.rejects(account.circuits.activate_initial_device_with_k256(x, y, 2n, account.bootSalt), /envelope is not filed/);
     assert.equal((await account.state()).device_count, 0n);
   });
 
@@ -53,8 +60,8 @@ describe('an account born on a k1 key', () => {
     });
 
     it('accepts the high-S form of the same signature', async () => {
-      const [pk, counter, { r, s }] = await account.authorise(cli, withdrawal(200n));
-      await account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, counter, { r, s: secp256k1.Point.CURVE().n - s });
+      const [pk, envelope, counter, { r, s }] = await account.authorise(cli, withdrawal(200n));
+      await account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, envelope, counter, { r, s: secp256k1.Point.CURVE().n - s });
       assert.equal((await account.state()).unshielded_balances.lookup(NIGHT), 300n);
     });
 
@@ -63,13 +70,23 @@ describe('an account born on a k1 key', () => {
       await assert.rejects(account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, ...auth), /invalid signature/);
     });
 
-    it('refuses a signature over H(h): the device arm signs the challenge itself, unlike the grant arm', async () => {
-      const [pk, counter] = await account.authorise(cli, withdrawal(200n));
+    it('refuses a signature over the raw challenge: k1 verifies only its envelope\'s digest (MIP-0030 section 2)', async () => {
+      const [pk, envelope, counter] = await account.authorise(cli, withdrawal(200n));
       const { auth_nonce } = await account.state();
       const h = sha256(deviceChallengePreimage(account.self, { arm: 'k1', pk: cli.pk }, withdrawal(200n), auth_nonce));
       await assert.rejects(
-        account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, counter, signK1Digest(cli.sk, envelopeDigest(0, h))),
+        account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, envelope, counter, signK1Digest(cli.sk, h)),
         /invalid signature/,
+      );
+    });
+
+    it('refuses a signature under the other envelope: the key holds no entry in it', async () => {
+      const [pk, , counter] = await account.authorise(cli, withdrawal(200n));
+      const { auth_nonce } = await account.state();
+      const h = sha256(deviceChallengePreimage(account.self, { arm: 'k1', pk: cli.pk }, withdrawal(200n), auth_nonce));
+      await assert.rejects(
+        account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, 1n, counter, signK1Digest(cli.sk, envelopeDigest(1, h))),
+        /unknown device/,
       );
     });
 
@@ -80,9 +97,9 @@ describe('an account born on a k1 key', () => {
     });
 
     it('refuses the identity point as the signing key', async () => {
-      const [, counter, sig] = await account.authorise(cli, withdrawal(100n));
+      const [, envelope, counter, sig] = await account.authorise(cli, withdrawal(100n));
       await assert.rejects(
-        account.circuits.withdraw_unshielded_with_k256(NIGHT, 100n, ALICE, { x: 0n, y: 0n, identity: true }, counter, sig),
+        account.circuits.withdraw_unshielded_with_k256(NIGHT, 100n, ALICE, { x: 0n, y: 0n, identity: true }, envelope, counter, sig),
         /point at infinity/,
       );
     });
@@ -146,5 +163,24 @@ describe('an account born on a k1 key', () => {
       assert.deepEqual(state.enc_key, newKey);
       assert.deepEqual(state.inbox.lookup(0n), entry);
     });
+  });
+});
+
+describe('an account born on a k1 key that signs in envelope 1, the connector\'s signData form', () => {
+  it('activates with that envelope, withdraws under it, and refuses the key\'s envelope-0 signature', async () => {
+    const wallet = new K256Device(undefined, 1);
+    const account = await Account.bornOn(wallet);
+    await account.activate();
+    assert.ok((await account.state()).devices.member(await account.deviceEntry(wallet, 0n, 0n)));
+    await account.circuits.deposit_unshielded(NIGHT, 500n);
+    const [pk, envelope, counter] = await account.authorise(wallet, withdrawal(200n));
+    const { auth_nonce } = await account.state();
+    const h = sha256(deviceChallengePreimage(account.self, { arm: 'k1', pk: wallet.pk }, withdrawal(200n), auth_nonce));
+    await assert.rejects(
+      account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, pk, envelope, counter, signK1Digest(wallet.sk, envelopeDigest(0, h))),
+      /invalid signature/,
+    );
+    await account.asDevice(wallet, withdrawal(200n), (auth) => account.circuits.withdraw_unshielded_with_k256(NIGHT, 200n, ALICE, ...auth));
+    assert.equal((await account.state()).unshielded_balances.lookup(NIGHT), 300n);
   });
 });

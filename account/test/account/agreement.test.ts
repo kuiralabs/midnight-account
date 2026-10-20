@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
 import {
   type DeviceCall,
+  ENVELOPES,
   type HeldCoin,
   bootCommitmentPreimage,
   deviceChallengePreimage,
@@ -42,12 +43,12 @@ describe('compiled derivations equal the recipes (JubJub device arm)', () => {
   it('device entry', () => {
     const epoch = uint(32);
     const counter = uint(64);
-    assert.equal(hexOf(pureCircuits.device_entry_with_jubjub(address, rPk, epoch, counter)), hexOf(sha256(deviceEntryPreimage(self, 'v1', pk, epoch, counter))));
+    assert.equal(hexOf(pureCircuits.device_entry_with_jubjub(address, rPk, epoch, counter)), hexOf(sha256(deviceEntryPreimage(self, { arm: 'v1', pk }, epoch, counter))));
   });
 
   it('boot commitment', () => {
     const salt = bytes(32);
-    assert.equal(hexOf(pureCircuits.boot_commitment_with_jubjub(salt, rPk)), hexOf(sha256(bootCommitmentPreimage('v1', salt, pk))));
+    assert.equal(hexOf(pureCircuits.boot_commitment_with_jubjub(salt, rPk)), hexOf(sha256(bootCommitmentPreimage({ arm: 'v1', pk }, salt))));
   });
 
   const [color, amount, entry, key, entry192] = [bytes(32), uint(128), bytes(32), bytes(32), bytes(192)];
@@ -93,16 +94,21 @@ describe('compiled derivations equal the recipes (k1 device arm)', () => {
   const [x, y] = pointCoordinates(k1pk);
   const k1Recipe = (call: DeviceCall): string => hexOf(sha256(deviceChallengePreimage(self, { arm: 'k1', pk: k1pk }, call, authNonce)));
 
-  it('device entry', () => {
-    const epoch = uint(32);
-    const counter = uint(64);
-    assert.equal(hexOf(pureCircuits.device_entry_with_k256(address, x, y, epoch, counter)), hexOf(sha256(deviceEntryPreimage(self, 'k1', k1pk, epoch, counter))));
-  });
+  for (const envelope of ENVELOPES) {
+    it(`device entry, envelope ${envelope}`, () => {
+      const epoch = uint(32);
+      const counter = uint(64);
+      assert.equal(
+        hexOf(pureCircuits.device_entry_with_k256(address, x, y, BigInt(envelope), epoch, counter)),
+        hexOf(sha256(deviceEntryPreimage(self, { arm: 'k1', pk: k1pk, envelope }, epoch, counter))),
+      );
+    });
 
-  it('boot commitment', () => {
-    const salt = bytes(32);
-    assert.equal(hexOf(pureCircuits.boot_commitment_with_k256(salt, x, y)), hexOf(sha256(bootCommitmentPreimage('k1', salt, k1pk))));
-  });
+    it(`boot commitment, envelope ${envelope}`, () => {
+      const salt = bytes(32);
+      assert.equal(hexOf(pureCircuits.boot_commitment_with_k256(salt, x, y, BigInt(envelope))), hexOf(sha256(bootCommitmentPreimage({ arm: 'k1', pk: k1pk, envelope }, salt))));
+    });
+  }
 
   const [color, amount, entry, key, entry192, recipient] = [bytes(32), uint(128), bytes(32), bytes(32), bytes(192), bytes(32)];
   const newPk = v1PublicKey(v1SecretKey());

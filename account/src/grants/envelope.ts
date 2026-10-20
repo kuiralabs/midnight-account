@@ -1,7 +1,8 @@
 // The k1 grantee's digest selector (grants draft section 3.1): envelope 0
 // signs H(h), envelope 1 signs H("midnight_signed_message:32:" || h), the dApp
-// connector's `signData` prefix. No other envelope is filed. The k1 device arm
-// signs `h` itself (schemes draft 2.2); only grantees carry an envelope.
+// connector's `signData` prefix. No other envelope is filed. A k1 owner device
+// signs its challenge under an envelope too (MIP-0030 section 2), the one its
+// device entry binds; k1 never signs a raw challenge.
 
 import { type Bytes32, ascii, bytes32, concat, sha256 } from '../crypto/bytes.ts';
 import type { Point } from '../crypto/curves.ts';
