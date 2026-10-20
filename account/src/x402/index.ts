@@ -67,6 +67,9 @@ export type SettleResponse = {
 const TRANSACTION = /^[0-9a-f]{64}$/;
 const HEX_32 = /^[0-9a-f]{64}$/;
 const AMOUNT = /^(0|[1-9][0-9]*)$/;
+// A coin's value and a price are Uint<128> on the ledger.
+const MAX_AMOUNT = (1n << 128n) - 1n;
+const isAmount = (text: string): boolean => AMOUNT.test(text) && BigInt(text) <= MAX_AMOUNT;
 
 const invalid = (what: string): Error => new Error(`invalid_payment: ${what}`);
 
@@ -115,7 +118,7 @@ const requirementsFrom = (value: unknown): PaymentRequirements | undefined => {
   const amount = text(value, 'amount');
   const timeout = value['maxTimeoutSeconds'];
   if (!HEX_32.test(asset)) throw invalid('asset is not a token color');
-  if (!AMOUNT.test(amount)) throw invalid('amount is not a whole number');
+  if (!isAmount(amount)) throw invalid('amount is not a whole number below 2^128');
   if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0) throw invalid('maxTimeoutSeconds is not a positive whole number');
   return { scheme: EXACT_SCHEME, network: text(value, 'network'), asset, amount, payTo: text(value, 'payTo'), maxTimeoutSeconds: timeout, extra: SHIELDED_COIN_PAYMENT };
 };
@@ -139,7 +142,7 @@ const coinFrom = (value: unknown): SealedCoin => {
   if (!isObject(value)) throw invalid('coin is not an object');
   const [nonce, color, amount] = [text(value, 'nonce'), text(value, 'color'), text(value, 'value')];
   if (!HEX_32.test(nonce) || !HEX_32.test(color)) throw invalid("the coin's nonce and color are 64 hex characters");
-  if (!AMOUNT.test(amount)) throw invalid("the coin's value is not a whole number");
+  if (!isAmount(amount)) throw invalid("the coin's value is not a whole number below 2^128");
   return { nonce: fromHex(nonce, 32), color: fromHex(color, 32), value: BigInt(amount) };
 };
 

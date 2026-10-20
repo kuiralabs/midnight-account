@@ -70,6 +70,7 @@ describe("a buyer's payment", () => {
     assert.throws(() => paymentPayloadFrom(header({ transaction: 'abc', coin: { nonce: 'ab'.repeat(32), color: NIGHT, value: '1' } })), /not a transaction hash/);
     assert.throws(() => paymentPayloadFrom(header({ transaction, coin: { nonce: 'ab', color: NIGHT, value: '1' } })), /64 hex characters/);
     assert.throws(() => paymentPayloadFrom(asHeader({ x402Version: 2, resource, accepted: { ...requirements, extra: { name: 'GatewayWalletBatched', version: '1' } }, payload: {} })), /not a shielded coin payment/);
+    assert.throws(() => paymentPayloadFrom(header({ transaction, coin: { nonce: 'ab'.repeat(32), color: NIGHT, value: (1n << 128n).toString() } })), /below 2\^128/);
   });
 
   it("meets terms only in their token and at their amount or more", () => {

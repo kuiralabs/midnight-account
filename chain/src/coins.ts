@@ -131,6 +131,23 @@ export const transactionOutputs = async (network: Network, hash: string): Promis
   return outputs;
 };
 
+type SettlementPage = {
+  readonly transactions: readonly { readonly transactionResult?: { readonly status: string }; readonly block?: { readonly timestamp: number } }[];
+};
+const TRANSACTION_SETTLEMENT = `query ($hash: HexEncoded!) {
+  transactions(offset: { hash: $hash }) { ... on RegularTransaction { transactionResult { status } block { timestamp } } }
+}`;
+// The indexer's word for a transaction none of whose effects applied.
+const FAILURE = 'FAILURE';
+
+// When a transaction landed, if it landed with any effect; undefined when it
+// is not on chain or failed entirely.
+export const transactionLandedAt = async (network: Network, hash: string): Promise<Date | undefined> => {
+  const { transactions } = await queryIndexer<SettlementPage>(network, TRANSACTION_SETTLEMENT, { hash });
+  const landed = transactions.find((transaction) => transaction.transactionResult !== undefined && transaction.transactionResult.status !== FAILURE && transaction.block !== undefined);
+  return landed?.block === undefined ? undefined : new Date(landed.block.timestamp);
+};
+
 export type DiscoveredCoin = SealedCoin & {
   readonly inboxIndex: bigint;
   readonly keyIndex: number;
