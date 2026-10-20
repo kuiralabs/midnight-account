@@ -3,7 +3,8 @@
 // the sealed response, the off-chain fallback for the grant mailbox
 // (mailbox.ts), which carries the response on chain.
 //
-// The request's compact form, for a QR code (version 1):
+// The request's compact form, for a QR code (version 1, or version 2 when it
+// names a caller):
 //
 //   offset  length  field
 //   0       1       version = 0x01
@@ -15,9 +16,12 @@
 //   100     32      read_pk
 //   132     1       payee kind: 0 = any shielded coin key, 2 = one shielded coin key, 3 = one contract
 //   133     32      payee (zero for kind 0)
-//   165     1       client_id length n
-//   166     n       client_id, ASCII
+//   165     32      caller (version 2 only): the contract that must call the
+//                   account to spend, never zero (grants draft section 4.5)
+//   then    1       client_id length n
+//   then    n       client_id, ASCII
 //
+// A request with no caller is version 1, so every version-1 link still reads.
 // The link is `midnight-mandate:grant-request?r=` and the form, base64url:
 // 276 characters with a 16-byte client_id, and up to about 600 with the
 // longest one the form admits.
@@ -38,7 +42,8 @@ export type PayeeKind = 0 | 2 | 3;
 
 // What the agent asks for: its grantee key (arm, point and, on k1, the
 // envelope) and read key, the origin it signs as, the slot, and whom it
-// wants to pay.
+// wants to pay, and the one contract that must call the account to spend, if
+// it asks for that pin.
 export type GrantRequest = {
   readonly account: string;
   readonly clientId: string;
@@ -47,9 +52,11 @@ export type GrantRequest = {
   readonly readPk: Bytes32;
   readonly payTo: Bytes32;
   readonly payToKind: PayeeKind;
+  readonly caller?: Bytes32;
 };
 
 const REQUEST_VERSION = 0x01;
+const REQUEST_VERSION_WITH_CALLER = 0x02;
 const ARM_CODE: Readonly<Record<Arm, number>> = { v1: 0, k1: 1 };
 const COORDINATE_BYTES = 32;
 const MAX_CLIENT_ID_BYTES = 255;
@@ -64,19 +71,26 @@ const assertPayee = (kind: number, payee: Bytes32): PayeeKind => {
   return kind;
 };
 
+// The zero address is how the contract encodes no caller, so it never names one.
+const assertCaller = (caller: Bytes32): Bytes32 => {
+  if (bytes32(caller, 'caller').every((byte) => byte === 0)) throw new Error('invalid_request: the zero address names no caller');
+  return caller;
+};
+
 export const encodeGrantRequest = (request: GrantRequest): Uint8Array => {
   const clientId = ascii(assertNormalisedClientId(request.clientId));
   if (clientId.length > MAX_CLIENT_ID_BYTES) throw new Error('invalid_request: client_id is too long for a request');
   if (!Number.isInteger(request.slot) || request.slot < 0 || request.slot > 0xff) throw new Error(`invalid_request: slot ${request.slot} is not a byte`);
   const key = request.granteeKey;
   return concat(
-    Uint8Array.of(REQUEST_VERSION),
+    Uint8Array.of(request.caller === undefined ? REQUEST_VERSION : REQUEST_VERSION_WITH_CALLER),
     fromHex(request.account, 32),
     Uint8Array.of(request.slot, ARM_CODE[key.arm], key.arm === 'k1' ? key.envelope : 0),
     ...pointCoordinates(key.pk),
     bytes32(request.readPk, 'read_pk'),
     Uint8Array.of(assertPayee(request.payToKind, request.payTo)),
     bytes32(request.payTo, 'payee'),
+    request.caller === undefined ? new Uint8Array(0) : assertCaller(request.caller),
     Uint8Array.of(clientId.length),
     clientId,
   );
@@ -89,7 +103,8 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
     return bytes.slice(at, (at += length));
   };
   const byte = (): number => take(1)[0] ?? 0;
-  if (byte() !== REQUEST_VERSION) throw new Error('invalid_request: unknown request version');
+  const version = byte();
+  if (version !== REQUEST_VERSION && version !== REQUEST_VERSION_WITH_CALLER) throw new Error('invalid_request: unknown request version');
   const account = hexOf(take(32));
   const slot = byte();
   const armCode = byte();
@@ -99,6 +114,7 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
   const kind = byte();
   const payTo = take(32);
   const payToKind = assertPayee(kind, payTo);
+  const caller = version === REQUEST_VERSION_WITH_CALLER ? assertCaller(take(32)) : undefined;
   const clientId = assertNormalisedClientId(Buffer.from(take(byte())).toString('ascii'));
   if (at !== bytes.length) throw new Error('invalid_request: trailing bytes after the request');
   let granteeKey: GrantKey;
@@ -106,7 +122,7 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
   else if (armCode === ARM_CODE.v1) throw new Error('invalid_request: a v1 grantee has no envelope');
   else if (armCode === ARM_CODE.k1) granteeKey = { arm: 'k1', pk, envelope: assertEnvelope(envelope) };
   else throw new Error('invalid_request: unknown grantee arm');
-  return { account, clientId, slot, granteeKey, readPk, payTo, payToKind };
+  return { account, clientId, slot, granteeKey, readPk, payTo, payToKind, ...(caller === undefined ? {} : { caller }) };
 };
 
 export const grantRequestLink = (request: GrantRequest): string =>
@@ -132,6 +148,7 @@ export type GrantRequestJson = {
   readonly readPk: string;
   readonly payTo: string;
   readonly payToKind?: PayeeKind;
+  readonly caller?: string;
 };
 
 const grantKeyToJson = (key: GrantKey): GrantKeyJson =>
@@ -140,11 +157,12 @@ const grantKeyToJson = (key: GrantKey): GrantKeyJson =>
 const grantKeyFromJson = (json: GrantKeyJson): GrantKey =>
   json.arm === 'k1' ? { arm: 'k1', pk: pointFromJson(json.pk), envelope: assertEnvelope(json.envelope ?? 0) } : { arm: 'v1', pk: pointFromJson(json.pk) };
 
-export const grantRequestToJson = (request: GrantRequest): GrantRequestJson => ({
+export const grantRequestToJson = ({ caller, ...request }: GrantRequest): GrantRequestJson => ({
   ...request,
   granteeKey: grantKeyToJson(request.granteeKey),
   readPk: hexOf(request.readPk),
   payTo: hexOf(request.payTo),
+  ...(caller === undefined ? {} : { caller: hexOf(caller) }),
 });
 
 export const grantRequestFromJson = (json: GrantRequestJson): GrantRequest => ({
@@ -155,6 +173,7 @@ export const grantRequestFromJson = (json: GrantRequestJson): GrantRequest => ({
   readPk: fromHex(json.readPk, 32),
   payTo: fromHex(json.payTo, 32),
   payToKind: assertPayee(json.payToKind ?? 2, fromHex(json.payTo, 32)),
+  ...(json.caller === undefined ? {} : { caller: assertCaller(fromHex(json.caller, 32)) }),
 });
 
 export type ScopeJson = {

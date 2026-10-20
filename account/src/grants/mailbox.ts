@@ -5,7 +5,9 @@
 // (section 9.6); it is this repository's proposal.
 //
 // The response carries what the chain does not show: the scope's salt, its
-// object, its rp_id_hash and the account encryption secret. Everything else in
+// object, its rp_id_hash, the caller it is pinned to (grants draft section 9:
+// the response keeps the caller restriction) and the account encryption
+// secret. Everything else in
 // the scope is plaintext in the grant record. `openMailbox` only decrypts:
 // nothing authenticates the sender, and anyone who knows read_pk can write a
 // message that opens. `verifyMailboxMessage` is what makes a message
@@ -31,13 +33,14 @@
 // The parts' plaintexts, concatenated in index order (258 bytes):
 //   scope_salt (32) || color (32) || recipient_kind (1) || recipient (32)
 //   || max_coin_value (u128, 16) || rp_id_hash (32) || account secret (32)
-//   || zero padding
+//   || caller (32; zero for none) || zero padding
+// A message sealed before the caller field reads as one with no caller.
 
 import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, sha256 } from '../crypto/bytes.ts';
 import { rawX25519PublicKey, x25519PrivateKey, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
-import { type GrantObject, assertRecipientKind, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
+import { type GrantObject, assertRecipientKind, callerCommitOf, callerField, callerFromField, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
 import { readPkHash } from './viewSeal.ts';
 
 const VERSION = 0x02;
@@ -64,6 +67,7 @@ export type MailboxMessage = {
   readonly object: GrantObject;
   readonly rpIdHash: Bytes32;
   readonly encSecret: Bytes32;
+  readonly caller?: Bytes32;
 };
 
 const encode = (message: MailboxMessage): Uint8Array => {
@@ -75,6 +79,7 @@ const encode = (message: MailboxMessage): Uint8Array => {
     littleEndianBytes(message.object.maxCoinValue, MAX_COIN_VALUE_BYTES),
     bytes32(message.rpIdHash, 'rp_id_hash'),
     bytes32(message.encSecret, 'account encryption secret'),
+    callerField(message.caller),
   );
   const plaintext = new Uint8Array(MESSAGE_PLAINTEXT_BYTES);
   plaintext.set(fields);
@@ -91,6 +96,7 @@ const decode = (plaintext: Uint8Array): MailboxMessage | undefined => {
   const maxCoinValue = littleEndian(take(MAX_COIN_VALUE_BYTES));
   const rpIdHash = take(KEY_BYTES);
   const encSecret = take(KEY_BYTES);
+  const caller = callerFromField(take(KEY_BYTES));
   if (kind === undefined || plaintext.subarray(at).some((byte) => byte !== 0)) return undefined;
   let recipientKind: GrantObject['recipientKind'];
   try {
@@ -98,7 +104,7 @@ const decode = (plaintext: Uint8Array): MailboxMessage | undefined => {
   } catch {
     return undefined;
   }
-  return { salt, object: { color, recipientKind, recipient, maxCoinValue }, rpIdHash, encSecret };
+  return { salt, object: { color, recipientKind, recipient, maxCoinValue }, rpIdHash, encSecret, ...(caller === undefined ? {} : { caller }) };
 };
 
 const partByte = (index: number): number => (index << 4) | MAILBOX_PARTS;
@@ -175,22 +181,24 @@ export const openMailbox = (readSecret: Bytes32, grantId: Bytes32, account: Byte
   return messages;
 };
 
-// What the grant record and the account vouch for: the record's two salted
+// What the grant record and the account vouch for: the record's salted
 // commitments, its read_pk_hash, and the account's enc_key.
 export type MailboxAnchor = {
   readonly objectCommit: Bytes32;
   readonly rpCommit: Bytes32;
+  readonly callerCommit: Bytes32;
   readonly readPkHash: Bytes32;
   readonly encKey: Bytes32;
 };
 
 const isSame = (a: Uint8Array, b: Uint8Array): boolean => hexOf(a) === hexOf(b);
 
-// A message is trustworthy only if its salt opens both commitments with the
-// object and rp_id_hash it carries, the record names this grantee's read key,
-// and the secret it carries is the account's current enc_key.
+// A message is trustworthy only if its salt opens the commitments with the
+// object, rp_id_hash and caller it carries, the record names this grantee's
+// read key, and the secret it carries is the account's current enc_key.
 export const verifyMailboxMessage = (message: MailboxMessage, anchor: MailboxAnchor, readSecret: Bytes32): boolean =>
   isSame(sha256(objectCommitPreimage(message.salt, message.object)), anchor.objectCommit) &&
   isSame(sha256(rpCommitPreimage(message.salt, message.rpIdHash)), anchor.rpCommit) &&
+  isSame(callerCommitOf(message.salt, message.caller), anchor.callerCommit) &&
   isSame(readPkHash(x25519PublicOf(readSecret)), anchor.readPkHash) &&
   isSame(x25519PublicOf(message.encSecret), anchor.encKey);

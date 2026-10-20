@@ -168,6 +168,11 @@ export const callerCommitOf = (salt: Bytes32, caller: Bytes32 | undefined): Byte
   return commit;
 };
 
+// A caller as a 32-byte field of a sealed message: its address, or the zero
+// address for none, as the contract encodes an absent caller.
+export const callerField = (caller: Bytes32 | undefined): Bytes32 => (caller === undefined ? NO_CALLER : bytes32(caller, 'caller'));
+export const callerFromField = (field: Bytes32): Bytes32 | undefined => (field.every((byte) => byte === 0) ? undefined : field);
+
 // Section 4.5: eighteen elements, `caller_commit` last (scope:v2).
 export const scopeDigestPreimage = (scope: GrantScope): Uint8Array =>
   concat(

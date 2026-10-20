@@ -13,7 +13,7 @@ import { INBOX_ENTRY_BYTES } from '../src/account/recipes.ts';
 import { sha256 } from '../src/crypto/bytes.ts';
 import { x25519KeyPair, x25519PublicOf } from '../src/crypto/x25519.ts';
 import { openMailbox } from '../src/grants/mailbox.ts';
-import { objectCommitPreimage, rpCommitPreimage } from '../src/grants/recipes.ts';
+import { NO_CALLER, callerCommitOf, objectCommitPreimage, rpCommitPreimage } from '../src/grants/recipes.ts';
 import { readPkHash } from '../src/grants/viewSeal.ts';
 import { type OwnerGrantView, currentSecretFrom, grantViewsFrom, openOwnerMessages, sealOwnerGrant, sealOwnerSecret } from '../src/grants/ownerMailbox.ts';
 
@@ -32,6 +32,7 @@ const VIEW: OwnerGrantView = {
 const ANCHOR = {
   objectCommit: sha256(objectCommitPreimage(VIEW.salt, VIEW.object)),
   rpCommit: sha256(rpCommitPreimage(VIEW.salt, VIEW.rpIdHash)),
+  callerCommit: NO_CALLER,
   readPkHash: readPkHash(VIEW.readPk),
 };
 
@@ -84,5 +85,16 @@ describe("the owner-device mailbox's grant views", () => {
     const anchorOf = (grantId: Uint8Array) => (Buffer.from(grantId).equals(Buffer.from(VIEW.grantId)) ? ANCHOR : undefined);
     assert.deepEqual(grantViewsFrom(device.secret, ACCOUNT, entries, anchorOf), [VIEW]);
     assert.deepEqual(grantViewsFrom(device.secret, ACCOUNT, entries, () => undefined), []);
+  });
+
+  it('carry a pinned caller, taken only where the record commits to it', () => {
+    const device = x25519KeyPair();
+    const pinned: OwnerGrantView = { ...VIEW, caller: new Uint8Array(32).fill(0x5e) };
+    const entries = sealOwnerGrant(device.public, ACCOUNT, pinned);
+    assert.deepEqual(openOwnerMessages(device.secret, ACCOUNT, entries), [{ kind: 'grant', view: pinned }]);
+    const pinnedAnchor = { ...ANCHOR, callerCommit: callerCommitOf(VIEW.salt, pinned.caller) };
+    assert.deepEqual(grantViewsFrom(device.secret, ACCOUNT, entries, () => pinnedAnchor), [pinned]);
+    assert.deepEqual(grantViewsFrom(device.secret, ACCOUNT, entries, () => ANCHOR), []);
+    assert.deepEqual(grantViewsFrom(device.secret, ACCOUNT, sealOwnerGrant(device.public, ACCOUNT, VIEW), () => pinnedAnchor), []);
   });
 });

@@ -31,7 +31,7 @@ export const inboxEntries = (state: Ledger): readonly Uint8Array[] =>
 export const grantFromMessages = (state: Ledger, readSecret: Bytes32, grantId: Bytes32, account: Bytes32, entries: readonly Uint8Array[]): MailboxGrant | undefined => {
   if (!state.grants.member(grantId)) return undefined;
   const record = state.grants.lookup(grantId).scope;
-  const anchor = { objectCommit: record.object_commit, rpCommit: record.rp_commit, readPkHash: record.read_pk_hash, encKey: state.enc_key };
+  const anchor = { objectCommit: record.object_commit, rpCommit: record.rp_commit, callerCommit: record.caller_commit, readPkHash: record.read_pk_hash, encKey: state.enc_key };
   const message = [...openMailbox(readSecret, grantId, account, entries)].reverse().find((candidate) => verifyMailboxMessage(candidate, anchor, readSecret));
   if (message === undefined) return undefined;
   const scope: GrantScope = {
@@ -48,6 +48,7 @@ export const grantFromMessages = (state: Ledger, readSecret: Bytes32, grantId: B
     readPkHash: record.read_pk_hash,
     windowLen: record.window_len,
     windowCap: record.window_cap,
+    ...(message.caller === undefined ? {} : { caller: message.caller }),
   };
   return { scope, encSecret: message.encSecret };
 };

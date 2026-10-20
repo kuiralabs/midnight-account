@@ -81,8 +81,9 @@ export class RunningSpendMismatchError extends Error {
 }
 
 // The request for a grant at `slot` (section 9), naming whom the grant may
-// pay: one coin key or contract, or any coin key (kind 0).
-export const grantRequestFor = (identity: AgentIdentity, slot: number, payTo: Bytes32, payToKind: PayeeKind): GrantRequest => ({
+// pay: one coin key or contract, or any coin key (kind 0); and, with
+// `caller`, the one contract that must call the account to spend under it.
+export const grantRequestFor = (identity: AgentIdentity, slot: number, payTo: Bytes32, payToKind: PayeeKind, caller?: Bytes32): GrantRequest => ({
   account: identity.account,
   clientId: identity.clientId,
   slot,
@@ -90,6 +91,7 @@ export const grantRequestFor = (identity: AgentIdentity, slot: number, payTo: By
   readPk: x25519PublicOf(identity.readSecret),
   payTo,
   payToKind,
+  ...(caller === undefined ? {} : { caller }),
 });
 
 // A spend proved and balanced, not yet submitted.

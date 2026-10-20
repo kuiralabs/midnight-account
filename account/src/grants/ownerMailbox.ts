@@ -34,12 +34,13 @@
 //   kind 0x02, a grant's view (two parts): kind || grant_id (32) || slot (1)
 //     || read_pk (32) || scope_salt (32) || color (32) || recipient_kind (1)
 //     || recipient (32) || max_coin_value (u128, 16) || rp_id_hash (32)
+//     || caller (32; zero for none, and for a view sealed before the field)
 
 import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
 import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, sha256 } from '../crypto/bytes.ts';
 import { rawX25519PublicKey, x25519PrivateKey, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
-import { type GrantObject, assertRecipientKind, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
+import { type GrantObject, assertRecipientKind, callerCommitOf, callerField, callerFromField, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
 import { readPkHash } from './viewSeal.ts';
 
 const VERSION = 0x02;
@@ -68,6 +69,7 @@ export type OwnerGrantView = {
   readonly salt: Bytes32;
   readonly object: GrantObject;
   readonly rpIdHash: Bytes32;
+  readonly caller?: Bytes32;
 };
 
 export type OwnerMessage = { readonly kind: 'secret'; readonly secret: Bytes32 } | { readonly kind: 'grant'; readonly view: OwnerGrantView };
@@ -119,6 +121,7 @@ export const sealOwnerGrant = (readPk: Bytes32, account: Bytes32, view: OwnerGra
       bytes32(view.object.recipient, 'recipient'),
       littleEndianBytes(view.object.maxCoinValue, MAX_COIN_VALUE_BYTES),
       bytes32(view.rpIdHash, 'rp_id_hash'),
+      callerField(view.caller),
     ),
   );
 };
@@ -141,6 +144,7 @@ const decode = (plaintext: Uint8Array): OwnerMessage | undefined => {
   const recipient = take(KEY_BYTES);
   const maxCoinValue = littleEndian(take(MAX_COIN_VALUE_BYTES));
   const rpIdHash = take(KEY_BYTES);
+  const caller = callerFromField(take(KEY_BYTES));
   if (!isPaddedFrom(at)) return undefined;
   let recipientKind: GrantObject['recipientKind'];
   try {
@@ -148,7 +152,7 @@ const decode = (plaintext: Uint8Array): OwnerMessage | undefined => {
   } catch {
     return undefined;
   }
-  return { kind: 'grant', view: { grantId, slot, readPk, salt, object: { color, recipientKind, recipient, maxCoinValue }, rpIdHash } };
+  return { kind: 'grant', view: { grantId, slot, readPk, salt, object: { color, recipientKind, recipient, maxCoinValue }, rpIdHash, ...(caller === undefined ? {} : { caller }) } };
 };
 
 // Every message sealed to the device whose read secret is `readSecret` among
@@ -201,14 +205,14 @@ export const currentSecretFrom = (readSecret: Bytes32, account: Bytes32, entries
     .reverse()
     .find((secret) => hexOf(x25519PublicOf(secret)) === hexOf(encKey));
 
-// What a grant's record on chain commits to: its two salted commitments and the read key's hash.
-export type OwnerGrantAnchor = { readonly objectCommit: Bytes32; readonly rpCommit: Bytes32; readonly readPkHash: Bytes32 };
+// What a grant's record on chain commits to: its salted commitments and the read key's hash.
+export type OwnerGrantAnchor = { readonly objectCommit: Bytes32; readonly rpCommit: Bytes32; readonly callerCommit: Bytes32; readonly readPkHash: Bytes32 };
 
 const isSame = (a: Uint8Array, b: Uint8Array): boolean => hexOf(a) === hexOf(b);
 
 // Every grant view sealed to this device that its record vouches for: the
 // record `anchorOf` names for its grant id opens with the view's salt, object,
-// rp_id_hash and read key. A grant with no record (`anchorOf` undefined) is
+// rp_id_hash, caller and read key. A grant with no record (`anchorOf` undefined) is
 // passed by; for a grant viewed more than once, the newest is kept.
 export const grantViewsFrom = (
   readSecret: Bytes32,
@@ -225,6 +229,7 @@ export const grantViewsFrom = (
     const vouched =
       isSame(sha256(objectCommitPreimage(view.salt, view.object)), anchor.objectCommit) &&
       isSame(sha256(rpCommitPreimage(view.salt, view.rpIdHash)), anchor.rpCommit) &&
+      isSame(callerCommitOf(view.salt, view.caller), anchor.callerCommit) &&
       isSame(readPkHash(view.readPk), anchor.readPkHash);
     if (vouched) views.set(hexOf(view.grantId), view);
   }

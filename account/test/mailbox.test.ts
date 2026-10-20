@@ -9,7 +9,9 @@ import {
   INBOX_ENTRY_BYTES,
   MAILBOX_PARTS,
   type MailboxMessage,
+  NO_CALLER,
   accountEncryptionKeyPair,
+  callerCommitOf,
   openInboxEntry,
   objectCommitPreimage,
   openMailbox,
@@ -97,6 +99,7 @@ describe('a mailbox message, verified', () => {
   const anchor = {
     objectCommit: sha256(objectCommitPreimage(genuine.salt, genuine.object)),
     rpCommit: sha256(rpCommitPreimage(genuine.salt, genuine.rpIdHash)),
+    callerCommit: NO_CALLER,
     readPkHash: readPkHash(read.public),
     encKey: accountKey.public,
   };
@@ -111,5 +114,19 @@ describe('a mailbox message, verified', () => {
     assert.equal(verifyMailboxMessage({ ...genuine, rpIdHash: fresh() }, anchor, read.secret), false);
     assert.equal(verifyMailboxMessage({ ...genuine, encSecret: x25519KeyPair().secret }, anchor, read.secret), false);
     assert.equal(verifyMailboxMessage(genuine, anchor, x25519KeyPair().secret), false);
+  });
+
+  it('carries a pinned caller, accepted only where the record commits to that caller', () => {
+    const caller = fresh();
+    const pinned: MailboxMessage = { ...genuine, caller };
+    const pinnedAnchor = { ...anchor, callerCommit: callerCommitOf(genuine.salt, caller) };
+    const [grantId, account] = [fresh(), fresh()];
+    const parts = sealMailbox(read.public, grantId, account, pinned);
+    const [opened] = openMailbox(read.secret, grantId, account, parts);
+    assert.deepEqual(opened, pinned);
+    assert.equal(verifyMailboxMessage(pinned, pinnedAnchor, read.secret), true);
+    assert.equal(verifyMailboxMessage({ ...pinned, caller: fresh() }, pinnedAnchor, read.secret), false, 'another caller');
+    assert.equal(verifyMailboxMessage(genuine, pinnedAnchor, read.secret), false, 'no caller, for a pinned record');
+    assert.equal(verifyMailboxMessage(pinned, anchor, read.secret), false, 'a caller, for an unpinned record');
   });
 });

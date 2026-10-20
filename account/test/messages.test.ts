@@ -55,16 +55,32 @@ describe('the grant request', () => {
     assert.throws(() => encodeGrantRequest({ ...v1Request(), payTo: new Uint8Array(32) }), /payee is named exactly when/);
   });
 
-  it('round-trips through its JSON form', () => {
-    const request = k1Request();
-    assert.deepEqual(grantRequestFromJson(grantRequestToJson(request)), request);
+  it('round-trips through its JSON form, with and without a caller', () => {
+    for (const request of [k1Request(), { ...k1Request(), caller: fresh() }]) assert.deepEqual(grantRequestFromJson(grantRequestToJson(request)), request);
+  });
+
+  it('can name the contract that must call the account, as version 2; without one it is version 1, as before', () => {
+    const pinned: GrantRequest = { ...k1Request(), caller: fresh() };
+    const encoded = encodeGrantRequest(pinned);
+    assert.equal(encoded[0], 2);
+    assert.equal(encoded.length, encodeGrantRequest(k1Request()).length + 32);
+    assert.deepEqual(grantRequestFromLink(grantRequestLink(pinned)), pinned);
+    assert.equal(encodeGrantRequest(k1Request())[0], 1);
+    assert.ok(grantRequestLink(pinned).length < 350);
+  });
+
+  it('refuses the zero address as a caller: the contract reads it as none', () => {
+    assert.throws(() => encodeGrantRequest({ ...k1Request(), caller: new Uint8Array(32) }), /zero address names no caller/);
+    const zeroCaller = encodeGrantRequest({ ...k1Request(), caller: fresh() });
+    zeroCaller.fill(0, 165, 197);
+    assert.throws(() => decodeGrantRequest(zeroCaller), /zero address names no caller/);
   });
 
   it('refuses another link, another version, a cut or padded form, and bad fields', () => {
     const encoded = encodeGrantRequest(v1Request());
     assert.throws(() => grantRequestFromLink('https://example.com/?r=AA'), /not a grant request link/);
     const otherVersion = encoded.slice();
-    otherVersion[0] = 2;
+    otherVersion[0] = 3;
     assert.throws(() => decodeGrantRequest(otherVersion), /unknown request version/);
     assert.throws(() => decodeGrantRequest(encoded.subarray(0, encoded.length - 1)), /cut short/);
     assert.throws(() => decodeGrantRequest(Uint8Array.of(...encoded, 0)), /trailing bytes/);

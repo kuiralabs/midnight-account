@@ -80,7 +80,8 @@ export type GrantLimits = {
 const CONTRACT_ADDRESS = 3;
 
 // A read-bearing shielded spend to the payee the request names, pinned as the
-// grant's recipient, or to any shielded coin key when it names none (kind 0).
+// grant's recipient, or to any shielded coin key when it names none (kind 0),
+// and through the one calling contract the request names, if it names one.
 // `expires_at` is in seconds since the Unix epoch, as the block time Compact
 // compares it to.
 export const termsFor = (request: GrantRequest, limits: GrantLimits, now: Date): ScopeTerms => ({
@@ -95,6 +96,7 @@ export const termsFor = (request: GrantRequest, limits: GrantLimits, now: Date):
   rpIdHash: new Uint8Array(32),
   windowLen: 0n,
   windowCap: 0n,
+  ...(request.caller === undefined ? {} : { caller: request.caller }),
 });
 
 // Live as a spend would find it (section 6.2 steps 2 and 3): active, current
@@ -145,7 +147,7 @@ const openRoster = (session: Session) => {
     const scope = scopeFromJson(entry.scope);
     // One sealed message, two transports: the courier first, then the
     // mailbox on chain.
-    const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret() });
+    const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret(), ...(scope.caller === undefined ? {} : { caller: scope.caller }) });
     const response: IssuedResponse = { grantId, slot: entry.slot, parts };
     session.courier?.(response);
     await timedStep(progress, 'append-inbox', () => appendToMailbox(session.calls.appendInbox, parts), { parts: parts.length });
@@ -157,7 +159,7 @@ const openRoster = (session: Session) => {
   const shareWithDevices = async (entry: RosterEntry): Promise<void> => {
     if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) return;
     const scope = scopeFromJson(entry.scope);
-    const view = { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash };
+    const view = { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, ...(scope.caller === undefined ? {} : { caller: scope.caller }) };
     for (const readKey of session.otherDeviceReadKeys()) {
       await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(readKey, session.self, view));
     }
@@ -173,7 +175,7 @@ const openRoster = (session: Session) => {
     const listed = new Set(file.entries.map((entry) => entry.grantId));
     const anchorOf = (grantId: Bytes32) => {
       const record = recordOf(state, hexOf(grantId));
-      return record === undefined ? undefined : { objectCommit: record.scope.object_commit, rpCommit: record.scope.rp_commit, readPkHash: record.scope.read_pk_hash };
+      return record === undefined ? undefined : { objectCommit: record.scope.object_commit, rpCommit: record.scope.rp_commit, callerCommit: record.scope.caller_commit, readPkHash: record.scope.read_pk_hash };
     };
     for (const view of grantViewsFrom(readSecret, session.self, inboxEntries(state), anchorOf)) {
       const grantId = hexOf(view.grantId);
@@ -193,6 +195,7 @@ const openRoster = (session: Session) => {
         readPkHash: record.scope.read_pk_hash,
         windowLen: record.scope.window_len,
         windowCap: record.scope.window_cap,
+        ...(view.caller === undefined ? {} : { caller: view.caller }),
       };
       upsert({ grantId, status: record.active ? 'issued' : 'revoked', slot: view.slot, readPk: hexOf(view.readPk), scope: scopeToJson(scope) });
     }

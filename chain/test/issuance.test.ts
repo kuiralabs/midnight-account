@@ -6,7 +6,8 @@
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ISSUE_WINDOW_SECONDS, issueCouldStillLand, revocationTarget } from '../src/issuance.ts';
+import { type GrantRequest, k1PublicKey, k1SecretKey } from '@kuiralabs/midnight-account';
+import { ISSUE_WINDOW_SECONDS, issueCouldStillLand, revocationTarget, termsFor } from '../src/issuance.ts';
 import type { RosterEntry } from '../src/ownerStore.ts';
 
 const STARTED = 1_790_000_000;
@@ -76,5 +77,27 @@ describe('what a revocation names', () => {
   it('is refused when the roster holds nothing by that id or slot', () => {
     assert.throws(() => revocationTarget(roster, '9', nothingActive), /the roster holds no revocable grant 9/);
     assert.throws(() => revocationTarget([{ grantId: id('f6'), status: 'abandoned', slot: 9 }], '9', nothingActive), /the roster holds no revocable grant 9/);
+  });
+});
+
+// The terms the owner issues on an agent's request (grants draft section 9):
+// the payee it names, and the calling contract it pins, if any.
+describe("the terms for an agent's request", () => {
+  const request = (caller?: Uint8Array): GrantRequest => ({
+    account: '5e'.repeat(32),
+    clientId: 'mais:bench-agent',
+    slot: 0,
+    granteeKey: { arm: 'k1', pk: k1PublicKey(k1SecretKey()), envelope: 0 },
+    readPk: new Uint8Array(32).fill(0x11),
+    payTo: new Uint8Array(32).fill(0x22),
+    payToKind: 3,
+    ...(caller === undefined ? {} : { caller }),
+  });
+  const limits = { color: new Uint8Array(32), maxCoinValue: 1000n, perCallCap: 100n, cap: 500n, expiresInSeconds: 3600 };
+
+  it('pin the caller the request names, and none when it names none', () => {
+    const caller = new Uint8Array(32).fill(0x5e);
+    assert.deepEqual(termsFor(request(caller), limits, new Date(STARTED * 1000)).caller, caller);
+    assert.equal('caller' in termsFor(request(), limits, new Date(STARTED * 1000)), false);
   });
 });
