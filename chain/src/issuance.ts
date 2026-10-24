@@ -24,7 +24,7 @@ import {
   type Bytes32,
   type DeviceKey,
   type GrantScope,
-  type Point,
+  type ReadKeyAttestation,
   fromHex,
   grantIdFor,
   hexOf,
@@ -37,16 +37,23 @@ import {
   readPkRefusal,
   sealMailbox,
   grantViewsFrom,
+  currentSecretFrom,
+  deviceReadKeysFrom,
+  sealOwnerDevice,
   sealOwnerGrant,
+  sealOwnerSecret,
+  verifyReadKeyAttestation,
+  x25519PublicOf,
 } from '@kuiralabs/midnight-account';
 import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Account/contract/index.js';
-import { DeviceNotOnAccountError, liveDeviceEntry } from './device.ts';
+import { DeviceNotOnAccountError, type OwnerDevice, deviceKeyOf, isLiveDevice, liveDeviceEntry } from './device.ts';
+import type { Connection } from './connect.ts';
 import type { Clock } from './context.ts';
 import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
-import type { Roster, RosterEntry } from './ownerStore.ts';
+import type { OwnerRecord, OwnerStore, Roster, RosterEntry } from './ownerStore.ts';
 import { timedStep } from './progress.ts';
 import { accountReader, opensSpentCommit } from './reader.ts';
-import type { Session } from './session.ts';
+import { type Session, attestationHex, openSessionOver } from './session.ts';
 
 // midnight-js builds every contract call to expire an hour after it is built
 // (`ttlOneHour`), and the node refuses it after that, by block time. The
@@ -154,16 +161,50 @@ const openRoster = (session: Session) => {
     return response;
   };
 
+  const viewOf = (entry: RosterEntry) => {
+    if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) return undefined;
+    const scope = scopeFromJson(entry.scope);
+    return { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, ...(scope.caller === undefined ? {} : { caller: scope.caller }) };
+  };
+
   // The view of a grant this device issued, sealed to every other owner
   // device, so it can re-seal to the grant and revoke it; then the debt cleared.
   const shareWithDevices = async (entry: RosterEntry): Promise<void> => {
-    if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) return;
-    const scope = scopeFromJson(entry.scope);
-    const view = { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, ...(scope.caller === undefined ? {} : { caller: scope.caller }) };
-    for (const readKey of session.otherDeviceReadKeys()) {
+    const view = viewOf(entry);
+    if (view === undefined) return;
+    for (const readKey of await session.otherDeviceReadKeys()) {
       await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(readKey, session.self, view));
     }
     update(entry.grantId, (shared) => ({ ...shared, deviceSharePending: false }));
+  };
+
+  // What a device whose add has landed is owed, through the owner-device
+  // mailbox, so it holds the account from the chain alone: the current
+  // secret, the attested read keys of this device and every other live one,
+  // and the view of every live grant; and every other device is told of its
+  // read key. Then the debt is cleared. A device whose add has not landed
+  // waits; sealing again after an interruption only repeats messages.
+  const welcomeJoining = async (): Promise<void> => {
+    for (const joining of session.devicesJoining()) {
+      const state = await session.readLedger();
+      if (!isLiveDevice(state, session.self, joining.key)) continue;
+      const to = joining.readKey;
+      await timedStep(progress, 'welcome-device', async () => {
+        await appendToMailbox(session.calls.appendInbox, sealOwnerSecret(to, session.self, session.encSecret()));
+        const others = (await session.liveAttestations()).filter((attestation) => attestationHex(attestation) !== attestationHex(joining));
+        for (const attestation of [session.ownAttestation(), ...others]) {
+          await appendToMailbox(session.calls.appendInbox, sealOwnerDevice(to, session.self, attestation));
+        }
+        for (const entry of file.entries.filter((candidate) => candidate.status === 'issued' && liveRecord(state, candidate.grantId, clock()) !== undefined)) {
+          const view = viewOf(entry);
+          if (view !== undefined) await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(to, session.self, view));
+        }
+        for (const attestation of others) {
+          await appendToMailbox(session.calls.appendInbox, sealOwnerDevice(attestation.readKey, session.self, joining));
+        }
+      });
+      session.clearJoining(joining);
+    }
   };
 
   // Grants another owner device issued, from the owner-device mailbox: each
@@ -198,6 +239,15 @@ const openRoster = (session: Session) => {
         ...(view.caller === undefined ? {} : { caller: view.caller }),
       };
       upsert({ grantId, status: record.active ? 'issued' : 'revoked', slot: view.slot, readPk: hexOf(view.readPk), scope: scopeToJson(scope) });
+    }
+  };
+
+  // A grant the roster holds as issued that another owner device has revoked
+  // since: revoked here too. The device that revoked it owed the rotation
+  // after, and made it.
+  const settleRevokedElsewhere = (state: Ledger): void => {
+    for (const entry of file.entries.filter((candidate) => candidate.status === 'issued')) {
+      if (recordOf(state, entry.grantId)?.active === false) update(entry.grantId, (issued) => ({ ...issued, status: 'revoked', resealPending: false }));
     }
   };
 
@@ -301,6 +351,8 @@ const openRoster = (session: Session) => {
   const finishInterrupted = async (): Promise<ReadonlyMap<string, IssuedResponse>> => {
     let state = await session.readLedger();
     learnFromDevices(state);
+    settleRevokedElsewhere(state);
+    await welcomeJoining();
     const sealed = await settleInterruptedIssues(state);
     for (const entry of file.entries.filter((candidate) => candidate.deviceSharePending === true)) await shareWithDevices(entry);
     for (const entry of file.entries.filter((candidate) => candidate.status === 'revoking')) {
@@ -467,14 +519,55 @@ export const revokeEveryGrant = async (session: Session): Promise<void> => {
   await roster.settleOwedRotation();
 };
 
-// MIP-0013: another device added to the account by one already on it. The
-// contract adds only JubJub devices. The new device holds no secret of the
-// account's until it is given the records: adding it owes no rotation.
-// Its read key is listed, so every later rotation reaches it.
-export const addOwnerDevice = async (session: Session, newPk: Point, newReadKey: Bytes32): Promise<void> => {
-  await openRoster(session).finishInterrupted();
-  session.listDeviceReadKey(hexOf(newReadKey));
+// MIP-0013: another device added to the account by one already on it, named
+// by its attestation of its read key, which its device code carries. The
+// contract adds only JubJub devices. Once the add lands the new device is
+// owed the account through the chain (the roster's welcome): its secret,
+// the devices' read keys and the grants' views, so it needs nothing handed
+// over; the debt is recorded before the add is submitted, so an interruption
+// still ends with it paid. Adding a device owes no rotation. Its read key is
+// kept, so every later rotation reaches it.
+export const addOwnerDevice = async (session: Session, attestation: ReadKeyAttestation): Promise<void> => {
+  if (attestation.key.arm !== 'v1') throw new Error('invalid_request: the account adds only JubJub owner devices');
+  if (!verifyReadKeyAttestation(attestation)) throw new Error('invalid_request: the device code is not signed by the device it names');
+  session.ownAttestation();
+  const roster = openRoster(session);
+  await roster.finishInterrupted();
+  session.listDeviceAttestation(attestation);
+  session.oweJoining(attestation);
+  const newPk = attestation.key.pk;
   await timedStep(session.context.progress, 'add-device', () => session.calls.addDevice(newPk));
+  await roster.finishInterrupted();
+};
+
+export class NotYetJoinedError extends Error {
+  override readonly name = 'NotYetJoinedError';
+}
+
+// A device another one added, taking the account from the chain alone: its
+// records are built from what the adding device sealed to its read key (the
+// current secret, which must be the key on chain, and the other devices'
+// attested read keys), then a session learns the grants' views. Throws
+// NotYetJoinedError until the device is live and the secret has reached it.
+export const joinAccountOver = async <C extends Connection>(connection: C, store: OwnerStore, device: OwnerDevice, readSecret: Bytes32): Promise<Session> => {
+  if (store.readOwner() !== undefined) throw new Error('the owner store already holds an account');
+  const state = await connection.readLedger();
+  const { self } = connection;
+  if (!isLiveDevice(state, self, deviceKeyOf(device))) throw new NotYetJoinedError('this device is not on the account yet: add it from a device on the account');
+  const secret = currentSecretFrom(readSecret, self, inboxEntries(state), state.enc_key);
+  if (secret === undefined) throw new NotYetJoinedError("the account's secret has not reached this device yet");
+  const ownReadKey = hexOf(x25519PublicOf(readSecret));
+  const attestations = deviceReadKeysFrom(readSecret, self, inboxEntries(state), (key) => isLiveDevice(state, self, key));
+  const record: OwnerRecord = {
+    contractAddress: connection.address,
+    encryptionSecret: hexOf(secret),
+    deviceReadKeys: [ownReadKey],
+    deviceAttestations: attestations.map(attestationHex),
+  };
+  store.writeOwner(record);
+  const session = await openSessionOver(connection, store, device, { deviceReadSecret: readSecret });
+  await openRoster(session).finishInterrupted();
+  return session;
 };
 
 export class OwnDeviceRemovalError extends Error {

@@ -86,9 +86,8 @@ const zkirFile = (circuit: string): ArtefactFile => [ZKIR_DIRECTORY, `${circuit}
 const hasCode = (error: unknown, code: string): boolean => error instanceof Error && 'code' in error && error.code === code;
 
 // A fetch that failed: what midnight-js is told when a file can't be had.
-export class ArtefactFetchError extends Error {
-  override readonly name = 'ArtefactFetchError';
-}
+import { ArtefactFetchError } from './errors.ts';
+export { ArtefactFetchError };
 
 // The error to report for `error`. midnight-js looks a contract's circuit up
 // by first reading its verifier key, and takes any failure to read it for the

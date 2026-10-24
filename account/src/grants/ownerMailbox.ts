@@ -35,6 +35,8 @@
 //     || read_pk (32) || scope_salt (32) || color (32) || recipient_kind (1)
 //     || recipient (32) || max_coin_value (u128, 16) || rp_id_hash (32)
 //     || caller (32; zero for none, and for a view sealed before the field)
+//   kind 0x03, a device's read key (two parts): kind || the device's
+//     attestation of it, in the form deviceReadKey.ts sets out
 
 import { aeadKey, aeadOpen, aeadSeal } from '../crypto/aead.ts';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
@@ -42,6 +44,9 @@ import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, 
 import { x25519KeyPair, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
 import { type GrantObject, assertRecipientKind, callerCommitOf, callerField, callerFromField, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
 import { readPkHash } from './viewSeal.ts';
+import { READ_KEY_ATTESTATION_BYTES, type ReadKeyAttestation, readKeyAttestationBytes, readKeyAttestationFrom, verifyReadKeyAttestation } from './deviceReadKey.ts';
+import type { DeviceKey } from '../account/recipes.ts';
+import { pointElement } from '../crypto/wire.ts';
 
 const VERSION = 0x02;
 const SUITE_X25519_HKDF_SHA256_AES_256_GCM = 0x01;
@@ -59,6 +64,8 @@ const PART_PLAINTEXT_BYTES = INBOX_ENTRY_BYTES - CIPHERTEXT_AT;
 
 const KIND_SECRET = 0x01;
 const KIND_GRANT = 0x02;
+const KIND_DEVICE = 0x03;
+const ARM_CODE_V1 = 0;
 
 // What another device tells this one about a grant it issued: what the
 // record on chain does not show.
@@ -72,7 +79,10 @@ export type OwnerGrantView = {
   readonly caller?: Bytes32;
 };
 
-export type OwnerMessage = { readonly kind: 'secret'; readonly secret: Bytes32 } | { readonly kind: 'grant'; readonly view: OwnerGrantView };
+export type OwnerMessage =
+  | { readonly kind: 'secret'; readonly secret: Bytes32 }
+  | { readonly kind: 'grant'; readonly view: OwnerGrantView }
+  | { readonly kind: 'device'; readonly attestation: ReadKeyAttestation };
 
 const messageKey = (shared: Uint8Array, readPk: Bytes32): Uint8Array => aeadKey(shared, concat(INFO_PREFIX, bytes32(readPk, 'read_pk')));
 
@@ -103,6 +113,11 @@ const seal = (readPk: Bytes32, account: Bytes32, fields: Uint8Array): Uint8Array
 export const sealOwnerSecret = (readPk: Bytes32, account: Bytes32, encSecret: Bytes32): Uint8Array[] =>
   seal(readPk, account, concat(Uint8Array.of(KIND_SECRET), bytes32(encSecret, 'account encryption secret')));
 
+// Seals a device's attested read key to the owner device whose read key is
+// `readPk`, on `account`: so that device seals the account's secret to it too.
+export const sealOwnerDevice = (readPk: Bytes32, account: Bytes32, attestation: ReadKeyAttestation): Uint8Array[] =>
+  seal(readPk, account, concat(Uint8Array.of(KIND_DEVICE), readKeyAttestationBytes(attestation)));
+
 // Seals a grant's view to the owner device whose read key is `readPk`, on `account`.
 export const sealOwnerGrant = (readPk: Bytes32, account: Bytes32, view: OwnerGrantView): Uint8Array[] => {
   if (!Number.isInteger(view.slot) || view.slot < 0 || view.slot > 0xff) throw new Error(`invalid_request: slot ${view.slot} is not a byte`);
@@ -125,6 +140,15 @@ export const sealOwnerGrant = (readPk: Bytes32, account: Bytes32, view: OwnerGra
   );
 };
 
+// The attestation after the kind byte: its arm byte gives its length, and
+// the rest is padding.
+const decodeDevice = (plaintext: Uint8Array): OwnerMessage | undefined => {
+  const length = READ_KEY_ATTESTATION_BYTES[plaintext[1] === ARM_CODE_V1 ? 'v1' : 'k1'];
+  if (!plaintext.subarray(1 + length).every((byte) => byte === 0)) return undefined;
+  const attestation = readKeyAttestationFrom(plaintext.slice(1, 1 + length));
+  return attestation === undefined ? undefined : { kind: 'device', attestation };
+};
+
 const decode = (plaintext: Uint8Array): OwnerMessage | undefined => {
   let at = 1;
   const take = (length: number): Uint8Array => plaintext.slice(at, (at += length));
@@ -133,6 +157,7 @@ const decode = (plaintext: Uint8Array): OwnerMessage | undefined => {
     const secret = take(KEY_BYTES);
     return isPaddedFrom(at) ? { kind: 'secret', secret } : undefined;
   }
+  if (plaintext[0] === KIND_DEVICE) return decodeDevice(plaintext);
   if (plaintext[0] !== KIND_GRANT) return undefined;
   const grantId = take(KEY_BYTES);
   const slot = take(1)[0] ?? 0;
@@ -227,4 +252,25 @@ export const grantViewsFrom = (
     if (vouched) views.set(hexOf(view.grantId), view);
   }
   return [...views.values()];
+};
+
+const deviceKeyId = (key: DeviceKey): string => `${key.arm}:${pointElement(key.pk).join(',')}`;
+
+// The read key of every other owner device sealed to this one, signed by its
+// device and that device still live on the account (`isLive`, which the
+// reader checks on chain): one per device, the newest. A forged message, or
+// one from a device since removed, is passed by.
+export const deviceReadKeysFrom = (
+  readSecret: Bytes32,
+  account: Bytes32,
+  entries: readonly Uint8Array[],
+  isLive: (key: DeviceKey) => boolean,
+): ReadKeyAttestation[] => {
+  const attested = new Map<string, ReadKeyAttestation>();
+  for (const message of openOwnerMessages(readSecret, account, entries)) {
+    if (message.kind !== 'device') continue;
+    const { attestation } = message;
+    if (verifyReadKeyAttestation(attestation) && isLive(attestation.key)) attested.set(deviceKeyId(attestation.key), attestation);
+  }
+  return [...attested.values()];
 };

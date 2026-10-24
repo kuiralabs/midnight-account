@@ -17,6 +17,10 @@
       "types": "./dist/src/entry/artefacts.d.ts",
       "default": "./dist/src/entry/artefacts.js"
     },
+    "./browser": {
+      "types": "./dist/src/entry/browser.d.ts",
+      "default": "./dist/src/entry/browser.js"
+    },
     "./connector": {
       "types": "./dist/src/entry/connector.d.ts",
       "default": "./dist/src/entry/connector.js"

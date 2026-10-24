@@ -137,3 +137,8 @@ export const classifying = async <T>(run: () => Promise<T>): Promise<T> => {
     throw classified(error);
   }
 };
+
+// A proving artefact the application's key source could not fetch.
+export class ArtefactFetchError extends Error {
+  override readonly name = 'ArtefactFetchError';
+}

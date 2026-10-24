@@ -11,7 +11,7 @@ const read = (path: string): string => readFileSync(new URL(path, import.meta.ur
 // tsconfig files allow comments; the build's has whole-line ones only.
 const jsonWithComments = (text: string): { readonly files: readonly string[] } => JSON.parse(text.replace(/^\s*\/\/.*$/gm, ''));
 
-const ENTRY_POINTS = ['addresses', 'agent', 'artefacts', 'connector', 'context', 'contract', 'deposit', 'errors', 'owner', 'reader', 'testing'];
+const ENTRY_POINTS = ['addresses', 'agent', 'artefacts', 'browser', 'connector', 'context', 'contract', 'deposit', 'errors', 'owner', 'reader', 'testing'];
 
 const manifest: { readonly exports: Readonly<Record<string, { readonly types: string; readonly default: string }>> } = JSON.parse(read('../package.json'));
 

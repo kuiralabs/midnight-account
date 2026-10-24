@@ -3,7 +3,8 @@
 // account as the proving artefacts.
 
 import { ACCOUNT_BUILD } from '../src/account.ts';
-import { type AccountContext, type ContextOptions, type NetworkEndpoints, accountContext, networkOf } from '../src/context.ts';
+import { type AccountContext, type NetworkEndpoints, networkOf } from '../src/context.ts';
+import { type ContextOptions, accountContext } from '../src/nodeContext.ts';
 
 export const TEST_ENDPOINTS: NetworkEndpoints = {
   networkId: 'undeployed',

@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { NetworkConflictError, accountContext, networkOf } from '../src/context.ts';
+import { NetworkConflictError, networkOf } from '../src/context.ts';
+import { accountContext } from '../src/nodeContext.ts';
 
 const ENDPOINTS = { networkId: 'undeployed', node: 'http://127.0.0.1:9944', indexer: 'http://127.0.0.1:8088/api/v4/graphql', proofServer: 'http://127.0.0.1:6300' };
 const ARTEFACTS = '/nowhere';

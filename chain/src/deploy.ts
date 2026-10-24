@@ -19,12 +19,11 @@
 // authority's key are stored first: a deploy that lands while the run dies is
 // completed by the next, never orphaned.
 
-import { randomBytes } from 'node:crypto';
 import { createUnprovenDeployTx, findDeployedContract, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
 import { ContractDeploy, ContractState, Intent, Transaction } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
-import { type Arm, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, sha256 } from '@kuiralabs/midnight-account';
+import { type Arm, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, randomBytes, sha256 } from '@kuiralabs/midnight-account';
 import { ACCOUNT_CIRCUITS, type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { connectOver } from './connect.ts';
 import { type AccountContext, systemClock } from './context.ts';
@@ -74,7 +73,7 @@ export class AccountOnRecordError extends Error {
 export const deployAccount = async (context: AccountContext, providers: AccountProviders, store: OwnerStore, device: OwnerDevice): Promise<string> => {
   if (store.readOwner() !== undefined) throw new AccountOnRecordError('the owner store already holds an account: deploy another account into a store of its own');
 
-  const bootSalt = new Uint8Array(randomBytes(32));
+  const bootSalt = randomBytes(32);
   const boot = sha256(bootCommitmentPreimage(device, bootSalt));
   const encryption = accountEncryptionKeyPair();
 
@@ -230,6 +229,9 @@ export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWal
 
   const session = await openSessionOver(await connectOver(context, address, watched, location, async () => {}), store, owner);
   const needsActivation = (await session.readLedger()).device_count === 0n;
-  if (needsActivation) await session.calls.activate(session.bootSalt);
+  if (needsActivation) {
+    if (session.bootSalt === undefined) throw new Error('the owner record holds no boot salt: only the deploying device activates the account');
+    await session.calls.activate(session.bootSalt);
+  }
   return { address, resumed: isResumed, activated: needsActivation, ...(keptAt === undefined ? {} : { setAside: keptAt }) };
 };

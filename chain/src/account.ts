@@ -2,8 +2,8 @@
 // ../account/contract/Account.compact (npm run compile) and its `held_coin` witness
 // over the wallet-local coin store.
 
-import { fileURLToPath } from 'node:url';
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import { hexOf } from '@kuiralabs/midnight-account';
 import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
 import { Contract, type Ledger } from '../managed/Account/contract/index.js';
 
@@ -11,8 +11,9 @@ import { Contract, type Ledger } from '../managed/Account/contract/index.js';
 // it is the whole build, proving keys and ZKIR included; built for a client,
 // it holds only the contract and its manifest, and the client brings the keys
 // (the context's artefact source, src/context.ts, and the cache of
-// src/artefacts.ts).
-export const ACCOUNT_BUILD = fileURLToPath(new URL('../managed/Account', import.meta.url));
+// src/artefacts.ts). Its path, on the file system this module was loaded
+// from; a page loads it over HTTP, and reads no file from there.
+export const ACCOUNT_BUILD = decodeURIComponent(new URL('../managed/Account', import.meta.url).pathname);
 
 export type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
 
@@ -32,8 +33,8 @@ export const NIGHT: Uint8Array = new Uint8Array(32);
 
 const witnesses = {
   held_coin: ({ privateState }: WitnessContext<Ledger, AccountPrivateState>, color: Uint8Array): [AccountPrivateState, StoredCoin] => {
-    const coin = privateState.coins[Buffer.from(color).toString('hex')];
-    if (coin === undefined) throw new Error(`no held coin of color ${Buffer.from(color).toString('hex')}`);
+    const coin = privateState.coins[hexOf(color)];
+    if (coin === undefined) throw new Error(`no held coin of color ${hexOf(color)}`);
     return [privateState, coin];
   },
 };

@@ -11,6 +11,7 @@ export type Step =
   | 'rotate-enc-key'
   | 'append-inbox'
   | 'add-device'
+  | 'welcome-device'
   | 'remove-device';
 
 export type ProgressEvent =
@@ -52,6 +53,7 @@ const STEP_NAMES: Readonly<Record<Step, string>> = {
   'rotate-enc-key': 'rotate_enc_key and re-encryption',
   'append-inbox': 'grant mailbox: append_inbox',
   'add-device': 'add_device',
+  'welcome-device': 'owner-device mailbox: the account sealed to the new device',
   'remove-device': 'remove_device',
 };
 

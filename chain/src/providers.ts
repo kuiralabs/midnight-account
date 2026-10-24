@@ -5,18 +5,18 @@
 import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
 import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId, AccountPrivateState } from './account.ts';
-import { isAbsolute } from 'node:path';
+import { hexOf, utf8Bytes } from '@kuiralabs/midnight-account';
 import type { AccountContext } from './context.ts';
 
 export const PRIVATE_STATE_ID = 'account';
 
 export type AccountProviders = MidnightProviders<AccountCircuitId, string, AccountPrivateState>;
 
-// Where one party keeps its private state: the LevelDB directory midnight-js
-// keeps it in (an absolute path), the store's name within it, and the
+// Where one party keeps its private state: the database midnight-js keeps it
+// in (on Node a LevelDB directory, an absolute path; in a browser an
+// IndexedDB database's name), the store's name within it, and the
 // password the store is encrypted with, which midnight-js holds to its
 // strength policy. The application names all three: nothing lands under the
 // working directory, and no password is the SDK's. The proving artefacts come
@@ -33,12 +33,12 @@ export type FeeWallet = WalletProvider & MidnightProvider;
 // The store is scoped to the wallet, by its coin public key, exactly as
 // testkit-js scopes it (the bytes of the key's hex text), so stores written
 // before this function existed are still found.
-const storeAccountOf = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>): string => Buffer.from(wallet.getCoinPublicKey()).toString('hex');
+const storeAccountOf = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>): string => hexOf(utf8Bytes(wallet.getCoinPublicKey()));
 
 // The account's private state at `location`, scoped to the wallet's coin key:
 // the one place its stores are named.
-const privateStateAt = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>, { database, store, password }: PrivateStateLocation) => {
-  if (!isAbsolute(database)) throw new Error(`the private-state database must be an absolute path, not ${JSON.stringify(database)}`);
+const privateStateAt = (context: Pick<AccountContext, 'checkDatabase'>, wallet: Pick<FeeWallet, 'getCoinPublicKey'>, { database, store, password }: PrivateStateLocation) => {
+  context.checkDatabase(database);
   return levelPrivateStateProvider<typeof PRIVATE_STATE_ID, AccountPrivateState>({
     privateStateStoreName: store,
     signingKeyStoreName: `${store}-signing-keys`,
@@ -48,9 +48,10 @@ const privateStateAt = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>, { database,
   });
 };
 
-export const accountProviders = ({ network, artefacts }: AccountContext, wallet: FeeWallet, location: PrivateStateLocation): AccountProviders => {
-  const privateStateProvider = privateStateAt(wallet, location);
-  const zkConfigProvider = typeof artefacts === 'string' ? new NodeZkConfigProvider<AccountCircuitId>(artefacts) : artefacts.provider<AccountCircuitId>();
+export const accountProviders = (context: AccountContext, wallet: FeeWallet, location: PrivateStateLocation): AccountProviders => {
+  const { network, keys } = context;
+  const privateStateProvider = privateStateAt(context, wallet, location);
+  const zkConfigProvider = keys.provider<AccountCircuitId>();
   return {
     privateStateProvider,
     publicDataProvider: indexerPublicDataProvider({ queryURL: network.indexer, subscriptionURL: network.indexerWS }),
@@ -76,13 +77,15 @@ const OLD_PASSWORD_REFUSED = /Old password is incorrect/;
 // the old password or the new one, never part of each. A store already under
 // the new password is left as it is, so a move interrupted between the two
 // stores is finished by running it again. A store under neither is refused.
-export const changePrivateStatePassword = async (
+// The database is checked by `context`'s check: nodeContext.ts gives Node's.
+export const changePrivateStatePasswordWith = async (
+  context: Pick<AccountContext, 'checkDatabase'>,
   wallet: Pick<FeeWallet, 'getCoinPublicKey'>,
   contractAddress: string,
   location: PrivateStateLocation,
   newPassword: () => string | Promise<string>,
 ): Promise<PrivateStatePasswordChange> => {
-  const provider = privateStateAt(wallet, location);
+  const provider = privateStateAt(context, wallet, location);
   provider.setContractAddress(contractAddress);
   const move = async (rotate: typeof provider.changePassword): Promise<number | undefined> => {
     try {

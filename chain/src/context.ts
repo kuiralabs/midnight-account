@@ -1,11 +1,12 @@
 // The network an application names, and the context every entry point of
-// the SDK takes: the network, where the proving keys come from, the clock
-// and the progress listener. Nothing in the SDK has a default endpoint, path
-// or network; an application names them all here.
+// the SDK takes: the network, where the proving keys come from, how a
+// private-state database is named, the clock and the progress listener.
+// Nothing in the SDK has a default endpoint, path or network; an application
+// names them all here. This module runs anywhere; the context a Node
+// application builds from a directory or the SDK's cache is nodeContext.ts's.
 
-import { isAbsolute } from 'node:path';
 import { getNetworkId, setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import type { ArtefactCache } from './artefacts.ts';
+import type { ZKConfigProvider } from '@midnight-ntwrk/midnight-js-types';
 import { type ProgressListener, ignoreProgress } from './progress.ts';
 
 // A network's endpoints. The WebSocket ones follow from the http(s) ones:
@@ -53,25 +54,38 @@ export const networkOf = ({ networkId, node, indexer, proofServer }: NetworkEndp
   };
 };
 
-// Where the proving keys are read from: a directory laid out as compactc
-// writes it, or the SDK's cache, which fetches each file when first needed.
-export type ArtefactSource = string | ArtefactCache;
+// Where the proving keys are read from, as midnight-js reads them: a
+// directory's (on Node), the SDK's cache's, or one an application builds, a
+// page fetching them over HTTP, say.
+export type KeySource = { readonly provider: <K extends string>() => ZKConfigProvider<K> };
+
+// How the private-state database an application names is checked before it
+// is opened: on Node an absolute path, so nothing lands under the working
+// directory; in a browser the name of an IndexedDB database.
+export type DatabaseCheck = (database: string) => void;
 
 // The time, wherever the SDK judges time off chain.
 export type Clock = () => Date;
 
 export type AccountContext = {
   readonly network: Network;
-  readonly artefacts: ArtefactSource;
+  readonly keys: KeySource;
+  readonly checkDatabase: DatabaseCheck;
   readonly clock: Clock;
   readonly progress: ProgressListener;
 };
 
-export type ContextOptions = {
+export type CoreContextOptions = {
   readonly network: Network;
-  readonly artefacts: ArtefactSource;
+  readonly keys: KeySource;
+  readonly checkDatabase?: DatabaseCheck;
   readonly clock?: Clock;
   readonly progress?: ProgressListener;
+};
+
+// A database name is any name but the empty one, wherever no stricter check is given.
+export const namedDatabase: DatabaseCheck = (database) => {
+  if (database === '') throw new Error('the private-state database needs a name');
 };
 
 // midnight-js keeps one network id for the whole process, so one process can
@@ -100,10 +114,10 @@ const currentNetworkId = (): string | undefined => {
 // one that judges a file's age, which the file system stamps by it.
 export const systemClock: Clock = () => new Date();
 
-export const accountContext = ({ network, artefacts, clock = systemClock, progress = ignoreProgress }: ContextOptions): AccountContext => {
-  if (typeof artefacts === 'string' && !isAbsolute(artefacts)) throw new Error(`the proving artefacts' directory must be an absolute path, not ${JSON.stringify(artefacts)}`);
+// The context over keys the application supplies, as a page builds it.
+export const contextOf = ({ network, keys, checkDatabase = namedDatabase, clock = systemClock, progress = ignoreProgress }: CoreContextOptions): AccountContext => {
   const current = currentNetworkId();
   if (current !== undefined && current !== network.networkId) throw new NetworkConflictError(current, network.networkId);
   setNetworkId(network.networkId);
-  return { network, artefacts, clock, progress };
+  return { network, keys, checkDatabase, clock, progress };
 };

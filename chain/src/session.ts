@@ -3,10 +3,25 @@
 // owner store. The device's use counter and the coin store are not kept
 // anywhere: both are recovered from chain.
 
-import { type Bytes32, type SealedCoin, currentSecretFrom, fromHex, hexOf, sealInboxEntry, sealOwnerSecret, x25519KeyPair, x25519PublicOf } from '@kuiralabs/midnight-account';
+import {
+  type Bytes32,
+  type DeviceKey,
+  type ReadKeyAttestation,
+  type SealedCoin,
+  currentSecretFrom,
+  deviceReadKeysFrom,
+  fromHex,
+  hexOf,
+  readKeyAttestationBytes,
+  readKeyAttestationFrom,
+  sealInboxEntry,
+  sealOwnerSecret,
+  x25519KeyPair,
+  x25519PublicOf,
+} from '@kuiralabs/midnight-account';
 import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswap, walkInbox } from './coins.ts';
 import type { Connection } from './connect.ts';
-import { type OwnerDevice, recoverUseCounter } from './device.ts';
+import { type OwnerDevice, deviceKeyOf, isLiveDevice, recoverUseCounter } from './device.ts';
 import { ownerCalls } from './ownerCalls.ts';
 import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
 import type { ChangeJson, OwnerRecord, OwnerStore } from './ownerStore.ts';
@@ -32,6 +47,17 @@ const matchChain = (record: OwnerRecord, onChainKey: string): OwnerRecord | unde
     retiredEncryptionSecrets: [record.encryptionSecret, ...(record.retiredEncryptionSecrets ?? [])],
   };
 };
+
+export const attestationHex = (attestation: ReadKeyAttestation): string => hexOf(readKeyAttestationBytes(attestation));
+
+// An attestation a record keeps; one that no longer reads is a fault in the store.
+export const attestationOf = (hex: string): ReadKeyAttestation => {
+  const attestation = readKeyAttestationFrom(fromHex(hex, hex.length / 2));
+  if (attestation === undefined) throw new Error('the owner store holds a device attestation that does not read');
+  return attestation;
+};
+
+const sameKey = (a: DeviceKey, b: DeviceKey): boolean => a.arm === b.arm && a.pk.x === b.pk.x && a.pk.y === b.pk.y;
 
 // Newest first: the current secret, then the retired ones, then any pending
 // that never landed (no entry can be sealed to those, but none is dropped).
@@ -106,12 +132,63 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   };
   if (ownReadKey !== undefined) listDeviceReadKey(ownReadKey);
 
-  // The read keys of the account's other owner devices.
-  const otherDeviceReadKeys = (): Bytes32[] => (owner.deviceReadKeys ?? []).filter((listed) => listed !== ownReadKey).map((listed) => fromHex(listed, 32));
+  const ownKey = deviceKeyOf(device);
+  // This device's read key as it signs it, for the devices it tells of itself.
+  const ownAttestation = (): ReadKeyAttestation => {
+    if (deviceReadSecret === undefined) throw new Error('this session has no read key of its own: open it with deviceReadSecret');
+    return device.attestReadKey(x25519PublicOf(deviceReadSecret));
+  };
+
+  // Another device's attested read key, kept (the newest per device).
+  const listDeviceAttestation = (attestation: ReadKeyAttestation): void => {
+    if (sameKey(attestation.key, ownKey)) return;
+    const others = (owner.deviceAttestations ?? []).filter((listed) => !sameKey(attestationOf(listed).key, attestation.key));
+    owner = { ...owner, deviceAttestations: [...others, attestationHex(attestation)] };
+    writeOwner(owner);
+  };
+  // The read keys other devices told this one of, signed by a device live on the account.
+  const learnDeviceReadKeys = async (): Promise<void> => {
+    if (deviceReadSecret === undefined) return;
+    const current = await readLedger();
+    for (const attestation of deviceReadKeysFrom(deviceReadSecret, self, inboxEntries(current), (key) => isLiveDevice(current, self, key))) {
+      const listed = (owner.deviceAttestations ?? []).includes(attestationHex(attestation));
+      if (!listed) listDeviceAttestation(attestation);
+    }
+  };
+  await learnDeviceReadKeys();
+
+  // The attested read keys of the other devices live on the account now.
+  const liveAttestations = async (): Promise<ReadKeyAttestation[]> => {
+    const current = await readLedger();
+    return (owner.deviceAttestations ?? []).map(attestationOf).filter((attestation) => isLiveDevice(current, self, attestation.key));
+  };
+
+  // The read keys of the account's other owner devices: those listed, and
+  // those attested by a device still live.
+  const otherDeviceReadKeys = async (): Promise<Bytes32[]> => {
+    const listed = (owner.deviceReadKeys ?? []).filter((readKey) => readKey !== ownReadKey);
+    const attested = (await liveAttestations()).map((attestation) => hexOf(attestation.readKey));
+    return [...new Set([...listed, ...attested])].map((readKey) => fromHex(readKey, 32));
+  };
+
+  // The devices being added, owed the account once their add lands.
+  const devicesJoining = (): ReadKeyAttestation[] => (owner.devicesJoining ?? []).map(attestationOf);
+  const oweJoining = (attestation: ReadKeyAttestation): void => {
+    const hex = attestationHex(attestation);
+    if ((owner.devicesJoining ?? []).includes(hex)) return;
+    owner = { ...owner, devicesJoining: [...(owner.devicesJoining ?? []), hex] };
+    writeOwner(owner);
+  };
+  const clearJoining = (attestation: ReadKeyAttestation): void => {
+    const hex = attestationHex(attestation);
+    owner = { ...owner, devicesJoining: (owner.devicesJoining ?? []).filter((listed) => listed !== hex) };
+    writeOwner(owner);
+  };
+
   // The current secret sealed to every other owner device, then the debt cleared.
   const resealToDevices = async (): Promise<void> => {
     const encSecret = fromHex(owner.encryptionSecret, 32);
-    for (const readKey of otherDeviceReadKeys()) {
+    for (const readKey of await otherDeviceReadKeys()) {
       await appendToMailbox(calls.appendInbox, sealOwnerSecret(readKey, self, encSecret));
     }
     owner = { ...owner, deviceResealPending: false };
@@ -190,7 +267,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     store,
     courier,
     device,
-    bootSalt: fromHex(owner.bootSalt, 32),
+    bootSalt: owner.bootSalt === undefined ? undefined : fromHex(owner.bootSalt, 32),
     encSecret: (): Bytes32 => fromHex(owner.encryptionSecret, 32),
     calls,
     expectChange,
@@ -202,5 +279,11 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     dropDeviceReadKey,
     otherDeviceReadKeys,
     deviceReadSecret,
+    ownAttestation,
+    listDeviceAttestation,
+    liveAttestations,
+    devicesJoining,
+    oweJoining,
+    clearJoining,
   };
 };

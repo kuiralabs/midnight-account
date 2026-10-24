@@ -14,6 +14,8 @@ import {
   type Envelope,
   type K1Signature,
   type Point,
+  type ReadKeyAttestation,
+  attestReadKey,
   deviceChallengePreimage,
   deviceEntryPreimage,
   envelopeDigest,
@@ -40,18 +42,30 @@ export type K1Authorisation = readonly [pk: Secp256k1Point, envelope: bigint, us
 // An owner device as the SDK uses it: the arm and public key it signs on (and
 // on k1 the envelope its entry binds),
 // the use counter of its live entry (MIP-0013 section 6; recovered from
-// chain, never stored), and the authorisation it signs for a gated call. A
-// device whose secret is held here is one implementation; a device that
-// signs elsewhere (a phone, a passkey) is another.
+// chain, never stored), the authorisation it signs for a gated call, and its
+// attestation of its read key in the owner-device mailbox. A device whose
+// secret is held here is one implementation; a device that signs elsewhere
+// (a phone, a passkey) is another.
 export type OwnerDevice =
-  | { readonly arm: 'v1'; readonly pk: Point; useCounter: bigint; authorise(self: Bytes32, call: DeviceCall, authNonce: bigint): V1Authorisation }
+  | {
+      readonly arm: 'v1';
+      readonly pk: Point;
+      useCounter: bigint;
+      authorise(self: Bytes32, call: DeviceCall, authNonce: bigint): V1Authorisation;
+      attestReadKey(readKey: Bytes32): ReadKeyAttestation;
+    }
   | {
       readonly arm: 'k1';
       readonly pk: Point;
       readonly envelope: Envelope;
       useCounter: bigint;
       authorise(self: Bytes32, call: DeviceCall, authNonce: bigint): K1Authorisation;
+      attestReadKey(readKey: Bytes32): ReadKeyAttestation;
     };
+
+// The key an owner device is enrolled under.
+export const deviceKeyOf = (device: OwnerDevice): DeviceKey =>
+  device.arm === 'v1' ? { arm: 'v1', pk: device.pk } : { arm: 'k1', pk: device.pk, envelope: device.envelope };
 
 // Schnorr over the ground challenge (MIP-0013 section 5.3), with the secret
 // held in this process. The secret is not a property: printing the device
@@ -78,6 +92,10 @@ export class JubjubDevice {
       deviceChallengePreimage(self, { arm: 'v1', pk: this.pk, sigR: announcement, grindNonce: grind }, call, authNonce),
     );
     return [toJubjubPoint(this.pk), this.useCounter, toJubjubPoint(sigR), s, grindNonce];
+  }
+
+  attestReadKey(readKey: Bytes32): ReadKeyAttestation {
+    return attestReadKey(this.#sk, { arm: 'v1', pk: this.pk }, readKey);
   }
 }
 
@@ -106,6 +124,10 @@ export class K256Device {
     const h = sha256(deviceChallengePreimage(self, { arm: 'k1', pk: this.pk }, call, authNonce));
     return [toSecp256k1Point(this.pk), BigInt(this.envelope), this.useCounter, signK1Digest(this.#sk, envelopeDigest(this.envelope, h))];
   }
+
+  attestReadKey(readKey: Bytes32): ReadKeyAttestation {
+    return attestReadKey(this.#sk, { arm: 'k1', pk: this.pk, envelope: this.envelope }, readKey);
+  }
 }
 
 // A device whose secret this process holds.
@@ -130,6 +152,16 @@ export class DeviceNotOnAccountError extends Error {
 // MIP-0013 section 6: the holder's use counter, recovered from chain. The
 // device's live entry is the one at its current counter; every gated call
 // advances `auth_nonce`, so the counter is at most `auth_nonce`.
+export const isLiveDevice = (state: Ledger, self: Bytes32, key: DeviceKey): boolean => {
+  try {
+    recoverUseCounter(state, self, key);
+    return true;
+  } catch (error) {
+    if (error instanceof DeviceNotOnAccountError) return false;
+    throw error;
+  }
+};
+
 export const recoverUseCounter = (state: Ledger, self: Bytes32, key: DeviceKey): bigint => {
   for (let counter = 0n; counter <= state.auth_nonce; counter++) {
     if (state.devices.member(sha256(deviceEntryPreimage(self, key, state.device_epoch, counter)))) return counter;

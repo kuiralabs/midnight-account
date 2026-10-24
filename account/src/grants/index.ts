@@ -6,4 +6,6 @@ export * from './issuance.ts';
 export * from './viewSeal.ts';
 export * from './mailbox.ts';
 export * from './ownerMailbox.ts';
+export * from './deviceReadKey.ts';
+export * from './deviceCode.ts';
 export * from './messages.ts';

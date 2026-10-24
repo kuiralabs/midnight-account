@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
-import { PRIVATE_STATE_ID, accountProviders, changePrivateStatePassword } from '../src/providers.ts';
+import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
+import { changePrivateStatePassword } from '../src/nodeContext.ts';
 import type { FeeWallet, PrivateStateLocation } from '../src/providers.ts';
 import { TEST_STORE_PASSWORD, testContext } from './support.ts';
 

@@ -24,6 +24,7 @@
     "src/entry/addresses.ts",
     "src/entry/agent.ts",
     "src/entry/artefacts.ts",
+    "src/entry/browser.ts",
     "src/entry/connector.ts",
     "src/entry/context.ts",
     "src/entry/contract.ts",
