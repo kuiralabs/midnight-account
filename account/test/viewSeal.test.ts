@@ -15,7 +15,6 @@ import {
   sealView,
   viewMatchesEncKey,
   x25519KeyPair,
-  x25519PrivateKey,
   x25519Shared,
 } from '../src/index.ts';
 
@@ -98,7 +97,7 @@ describe('read_pk', () => {
   });
 
   it('refuses every canonical low-order point, each of which gives no shared secret', () => {
-    const probe = x25519PrivateKey(x25519KeyPair().secret);
+    const probe = x25519KeyPair().secret;
     for (const value of LOW_ORDER) {
       assert.match(readPkRefusal(u(value)) ?? '', /low order/);
       assert.equal(x25519Shared(probe, u(value)), undefined);

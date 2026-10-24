@@ -10,7 +10,7 @@
 // accepts once (the SDK's reader does the check).
 // This is this repository's proposal for an x402 scheme on Midnight.
 
-import { fromHex, hexOf, littleEndian, littleEndianBytes } from '../crypto/bytes.ts';
+import { base64Of, fromBase64, fromHex, hexOf, littleEndian, littleEndianBytes, utf8Bytes, utf8Text } from '../crypto/bytes.ts';
 import type { SealedCoin } from '../account/inbox.ts';
 import { pointElement, pointFromWire } from '../crypto/wire.ts';
 import { assertEnvelope } from '../grants/envelope.ts';
@@ -89,7 +89,7 @@ const text = (object: Json, key: string): string => {
   return value;
 };
 
-const encodeHeader = (value: Json): string => Buffer.from(JSON.stringify(value)).toString('base64');
+const encodeHeader = (value: Json): string => base64Of(utf8Bytes(JSON.stringify(value)));
 
 export const encodePaymentRequired = (required: PaymentRequired): string => encodeHeader(required);
 export const encodeSettleResponse = (response: SettleResponse): string => encodeHeader(response);
@@ -97,7 +97,7 @@ export const encodeSettleResponse = (response: SettleResponse): string => encode
 const decodeHeader = (header: string): Json => {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(header, 'base64').toString('utf8'));
+    parsed = JSON.parse(utf8Text(fromBase64(header)));
   } catch {
     throw invalid('the header is not base64 JSON');
   }

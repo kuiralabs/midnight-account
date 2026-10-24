@@ -97,6 +97,18 @@ describe('the grant request', () => {
     assert.throws(() => encodeGrantRequest({ ...v1Request(), slot: 256 }), /slot/);
   });
 
+  it('refuses a client_id byte above 0x7f, rather than folding it onto an ASCII one', () => {
+    const encoded = encodeGrantRequest(v1Request());
+    const folded = encoded.slice();
+    folded[folded.length - 1] |= 0x80;
+    assert.throws(() => decodeGrantRequest(folded), /client_id is not ASCII/);
+  });
+
+  it('refuses a link with a character outside base64url', () => {
+    const link = grantRequestLink(v1Request());
+    assert.throws(() => grantRequestFromLink(`${link.slice(0, -1)}!`), /not base64url/);
+  });
+
   it('names its link scheme once', () => {
     assert.ok(grantRequestLink(v1Request()).startsWith(GRANT_REQUEST_LINK_PREFIX));
   });

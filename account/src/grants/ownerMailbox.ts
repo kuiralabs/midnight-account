@@ -36,10 +36,10 @@
 //     || recipient (32) || max_coin_value (u128, 16) || rp_id_hash (32)
 //     || caller (32; zero for none, and for a view sealed before the field)
 
-import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
+import { aeadKey, aeadOpen, aeadSeal } from '../crypto/aead.ts';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
-import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, sha256 } from '../crypto/bytes.ts';
-import { rawX25519PublicKey, x25519PrivateKey, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
+import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, randomBytes, sha256 } from '../crypto/bytes.ts';
+import { x25519KeyPair, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
 import { type GrantObject, assertRecipientKind, callerCommitOf, callerField, callerFromField, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
 import { readPkHash } from './viewSeal.ts';
 
@@ -74,8 +74,7 @@ export type OwnerGrantView = {
 
 export type OwnerMessage = { readonly kind: 'secret'; readonly secret: Bytes32 } | { readonly kind: 'grant'; readonly view: OwnerGrantView };
 
-const messageKey = (shared: Uint8Array, readPk: Bytes32): Buffer =>
-  Buffer.from(hkdfSync('sha256', shared, new Uint8Array(0), concat(INFO_PREFIX, bytes32(readPk, 'read_pk')), KEY_BYTES));
+const messageKey = (shared: Uint8Array, readPk: Bytes32): Uint8Array => aeadKey(shared, concat(INFO_PREFIX, bytes32(readPk, 'read_pk')));
 
 const associatedData = (part: number, ephemeral: Uint8Array, readPk: Bytes32, account: Bytes32): Uint8Array =>
   concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeral, bytes32(readPk, 'read_pk'), bytes32(account, 'account'));
@@ -85,17 +84,17 @@ const seal = (readPk: Bytes32, account: Bytes32, fields: Uint8Array): Uint8Array
   const count = Math.ceil(fields.length / PART_PLAINTEXT_BYTES);
   const plaintext = new Uint8Array(count * PART_PLAINTEXT_BYTES);
   plaintext.set(fields);
-  const ephemeral = generateKeyPairSync('x25519');
-  const shared = x25519Shared(ephemeral.privateKey, readPk);
+  const ephemeral = x25519KeyPair();
+  const shared = x25519Shared(ephemeral.secret, readPk);
   if (shared === undefined) throw new Error('invalid_request: the shared secret with the device\'s read key is all zero');
   const key = messageKey(shared, readPk);
-  const ephemeralPk = rawX25519PublicKey(ephemeral.publicKey);
+  const ephemeralPk = ephemeral.public;
   return Array.from({ length: count }, (_, index) => {
     const part = (index << 4) | count;
     const nonce = randomBytes(NONCE_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(associatedData(part, ephemeralPk, readPk, account));
-    const ciphertext = Buffer.concat([cipher.update(plaintext.subarray(index * PART_PLAINTEXT_BYTES, (index + 1) * PART_PLAINTEXT_BYTES)), cipher.final()]);
-    return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeralPk, nonce, cipher.getAuthTag(), ciphertext);
+    const chunk = plaintext.subarray(index * PART_PLAINTEXT_BYTES, (index + 1) * PART_PLAINTEXT_BYTES);
+    const { ciphertext, tag } = aeadSeal(key, nonce, associatedData(part, ephemeralPk, readPk, account), chunk);
+    return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeralPk, nonce, tag, ciphertext);
   });
 };
 
@@ -171,16 +170,10 @@ export const openOwnerMessages = (readSecret: Bytes32, account: Bytes32, entries
     const count = part & 0x0f;
     if (count < 1 || count > MAX_PARTS || index >= count) continue;
     const ephemeralPk = entry.slice(EPHEMERAL_AT, NONCE_AT);
-    const shared = x25519Shared(x25519PrivateKey(readSecret), ephemeralPk);
+    const shared = x25519Shared(readSecret, ephemeralPk);
     if (shared === undefined) continue;
-    const decipher = createDecipheriv('aes-256-gcm', messageKey(shared, readPk), entry.subarray(NONCE_AT, TAG_AT)).setAAD(associatedData(part, ephemeralPk, readPk, account));
-    decipher.setAuthTag(entry.subarray(TAG_AT, CIPHERTEXT_AT));
-    let plaintext: Uint8Array;
-    try {
-      plaintext = new Uint8Array(Buffer.concat([decipher.update(entry.subarray(CIPHERTEXT_AT)), decipher.final()]));
-    } catch {
-      continue;
-    }
+    const plaintext = aeadOpen(messageKey(shared, readPk), entry.subarray(NONCE_AT, TAG_AT), associatedData(part, ephemeralPk, readPk, account), entry.subarray(CIPHERTEXT_AT), entry.subarray(TAG_AT, CIPHERTEXT_AT));
+    if (plaintext === undefined) continue;
     const ephemeral = `${hexOf(ephemeralPk)}:${count}`;
     const slots = parts.get(ephemeral) ?? new Array<Uint8Array | undefined>(count).fill(undefined);
     if (!parts.has(ephemeral)) order.push(ephemeral);

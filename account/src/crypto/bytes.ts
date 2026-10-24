@@ -3,7 +3,8 @@
 // little-endian at their Compact width, Booleans as one byte, tags as ASCII
 // zero-padded on the right.
 
-import { createHash } from 'node:crypto';
+import { sha256 as nobleSha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes, randomBytes as nobleRandomBytes } from '@noble/hashes/utils.js';
 
 // A 32-byte value: a hash, a coordinate, a key, an address.
 export type Bytes32 = Uint8Array;
@@ -19,7 +20,10 @@ export const fixedWidth = (width: number, bytes: Uint8Array, name: string): Uint
 
 export const bytes32 = (bytes: Uint8Array, name: string): Bytes32 => fixedWidth(BYTES32, bytes, name);
 
-export const sha256 = (data: Uint8Array): Uint8Array => new Uint8Array(createHash('sha256').update(data).digest());
+export const sha256 = (data: Uint8Array): Uint8Array => nobleSha256(data);
+
+// `length` bytes from the platform's CSPRNG (`crypto.getRandomValues`).
+export const randomBytes = (length: number): Uint8Array => nobleRandomBytes(length);
 
 export const concat = (...parts: readonly Uint8Array[]): Uint8Array => {
   const out = new Uint8Array(parts.reduce((length, part) => length + part.length, 0));
@@ -31,19 +35,79 @@ export const concat = (...parts: readonly Uint8Array[]): Uint8Array => {
   return out;
 };
 
-export const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
+export const hexOf = (bytes: Uint8Array): string => bytesToHex(bytes);
 
-// Buffer's own hex decoder stops silently at the first bad character, so the
-// shape is checked first. The value is never repeated in the refusal: what is
-// parsed is often a secret.
+export const bytesEqual = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, i) => byte === b[i]);
+
+// Lowercase only, checked first. The value is never repeated in the refusal:
+// what is parsed is often a secret.
 export const fromHex = (hex: string, length: number): Uint8Array => {
   if (!/^([0-9a-f]{2})*$/.test(hex)) throw new Error(`not lowercase hex (${hex.length} characters, expected ${length * 2})`);
-  const bytes = new Uint8Array(Buffer.from(hex, 'hex'));
+  const bytes = hexToBytes(hex);
   if (bytes.length !== length) throw new Error(`expected ${length} bytes, got ${bytes.length}`);
   return bytes;
 };
 
 const ENCODER = new TextEncoder();
+const DECODER = new TextDecoder('utf-8', { fatal: true });
+
+// The text of UTF-8 `bytes`; malformed UTF-8 is an error.
+export const utf8Text = (bytes: Uint8Array): string => DECODER.decode(bytes);
+export const utf8Bytes = (text: string): Uint8Array => ENCODER.encode(text);
+
+// The text of ASCII `bytes`; a byte above 0x7f is an error, never folded
+// onto an ASCII character.
+export const asciiText = (bytes: Uint8Array): string => {
+  if (bytes.some((byte) => byte > 0x7f)) throw new Error('not ASCII');
+  return String.fromCharCode(...bytes);
+};
+
+// Base64 (RFC 4648 section 4, padded) and base64url (section 5, unpadded),
+// decoded strictly: a character outside the alphabet is an error, not
+// skipped. Standard base64 is read with or without its padding.
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const PAD = '=';
+
+const encodeWith = (alphabet: string, bytes: Uint8Array, padded: boolean): string => {
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const chunk = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    const sextets = Math.min(4, Math.ceil(((bytes.length - i) * 8) / 6));
+    for (let j = 0; j < sextets; j++) out += alphabet[(chunk >> (18 - 6 * j)) & 0x3f];
+    if (padded) out += PAD.repeat(4 - sextets);
+  }
+  return out;
+};
+
+const decodeWith = (alphabet: string, text: string): Uint8Array => {
+  if (text.length % 4 === 1) throw new Error('not base64: a stray character');
+  const out = new Uint8Array(Math.floor((text.length * 6) / 8));
+  let bits = 0;
+  let value = 0;
+  let at = 0;
+  for (const character of text) {
+    const sextet = alphabet.indexOf(character);
+    if (sextet < 0) throw new Error('not base64: a character outside the alphabet');
+    value = (value << 6) | sextet;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out[at++] = (value >> bits) & 0xff;
+      value &= (1 << bits) - 1;
+    }
+  }
+  if ((value & ((1 << bits) - 1)) !== 0) throw new Error('not base64: trailing bits set');
+  return out;
+};
+
+export const base64Of = (bytes: Uint8Array): string => encodeWith(BASE64, bytes, true);
+export const fromBase64 = (text: string): Uint8Array => {
+  const unpadded = text.length % 4 === 0 ? text.replace(/={1,2}$/, '') : text;
+  return decodeWith(BASE64, unpadded);
+};
+export const base64UrlOf = (bytes: Uint8Array): string => encodeWith(BASE64URL, bytes, false);
+export const fromBase64Url = (text: string): Uint8Array => decodeWith(BASE64URL, text);
 
 // The ASCII bytes of `text`; a non-ASCII character is an error, since no
 // recipe admits one.

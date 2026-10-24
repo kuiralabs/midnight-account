@@ -1,36 +1,25 @@
-// X25519 (RFC 7748) on raw 32-byte keys, over node:crypto, which speaks DER.
-// The account encryption key (MIP-0012 section 6.4) and a grantee's read key
-// (grants draft section 8) are both X25519 keys.
+// X25519 (RFC 7748) on raw 32-byte keys, over noble-curves. The account
+// encryption key (MIP-0012 section 6.4) and a grantee's read key (grants
+// draft section 8) are both X25519 keys. A secret is any 32 bytes: it is
+// clamped where it is used, as RFC 7748 section 5 sets out.
 
-import { createPrivateKey, createPublicKey, diffieHellman, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { x25519 } from '@noble/curves/ed25519.js';
 import { type Bytes32, bytes32, littleEndian } from './bytes.ts';
 
 const KEY_BYTES = 32;
 const FIELD_PRIME = 2n ** 255n - 19n;
 const TOP_BIT = 0x80;
 
-// The raw key inside the DER forms node:crypto speaks.
-const SPKI_PREFIX = Buffer.from('302a300506032b656e032100', 'hex');
-const PKCS8_PREFIX = Buffer.from('302e020100300506032b656e04220420', 'hex');
-
-export const x25519PublicKey = (raw: Bytes32): KeyObject =>
-  createPublicKey({ key: Buffer.concat([SPKI_PREFIX, bytes32(raw, 'X25519 public key')]), format: 'der', type: 'spki' });
-
-export const x25519PrivateKey = (raw: Bytes32): KeyObject =>
-  createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, bytes32(raw, 'X25519 secret key')]), format: 'der', type: 'pkcs8' });
-
-export const rawX25519PublicKey = (key: KeyObject): Bytes32 => new Uint8Array(key.export({ format: 'der', type: 'spki' }).subarray(-KEY_BYTES));
-
 export type X25519KeyPair = { readonly secret: Bytes32; readonly public: Bytes32 };
 
 // A fresh key pair, as raw 32-byte keys.
 export const x25519KeyPair = (): X25519KeyPair => {
-  const { privateKey, publicKey } = generateKeyPairSync('x25519');
-  return { secret: new Uint8Array(privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-KEY_BYTES)), public: rawX25519PublicKey(publicKey) };
+  const secret = x25519.utils.randomSecretKey();
+  return { secret, public: x25519.getPublicKey(secret) };
 };
 
 // X25519(secret, 9): the public key of a raw secret.
-export const x25519PublicOf = (secret: Bytes32): Bytes32 => rawX25519PublicKey(createPublicKey(x25519PrivateKey(secret)));
+export const x25519PublicOf = (secret: Bytes32): Bytes32 => x25519.getPublicKey(bytes32(secret, 'X25519 secret key'));
 
 // The u-coordinates of the points of order 1, 2, 4 and 8 that have a
 // canonical encoding (RFC 7748 section 5): 0, 1, the two of order 8, and
@@ -56,15 +45,14 @@ export const x25519KeyRefusal = (raw: Uint8Array): string | undefined => {
 };
 
 // The shared secret, refused when it is all zero (RFC 7748 section 6.1, the
-// contributory check). OpenSSL makes that check itself and fails the
-// derivation; either way the answer is undefined.
-export const x25519Shared = (secret: KeyObject, publicKey: Bytes32): Uint8Array | undefined => {
-  const peer = x25519PublicKey(publicKey);
-  let shared: Buffer;
+// contributory check). noble-curves makes that check itself and throws;
+// either way the answer is undefined.
+export const x25519Shared = (secret: Bytes32, publicKey: Bytes32): Uint8Array | undefined => {
+  let shared: Uint8Array;
   try {
-    shared = diffieHellman({ privateKey: secret, publicKey: peer });
+    shared = x25519.getSharedSecret(bytes32(secret, 'X25519 secret key'), bytes32(publicKey, 'X25519 public key'));
   } catch {
     return undefined;
   }
-  return shared.every((byte) => byte === 0) ? undefined : new Uint8Array(shared);
+  return shared.every((byte) => byte === 0) ? undefined : shared;
 };

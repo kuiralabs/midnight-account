@@ -36,9 +36,9 @@
 //   || caller (32; zero for none) || zero padding
 // A message sealed before the caller field reads as one with no caller.
 
-import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
-import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, sha256 } from '../crypto/bytes.ts';
-import { rawX25519PublicKey, x25519PrivateKey, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
+import { aeadKey, aeadOpen, aeadSeal } from '../crypto/aead.ts';
+import { type Bytes32, ascii, bytes32, concat, fixedWidth, hexOf, littleEndian, littleEndianBytes, randomBytes, sha256 } from '../crypto/bytes.ts';
+import { x25519KeyPair, x25519PublicOf, x25519Shared } from '../crypto/x25519.ts';
 import { INBOX_ENTRY_BYTES } from '../account/recipes.ts';
 import { type GrantObject, assertRecipientKind, callerCommitOf, callerField, callerFromField, objectCommitPreimage, rpCommitPreimage } from './recipes.ts';
 import { readPkHash } from './viewSeal.ts';
@@ -109,8 +109,7 @@ const decode = (plaintext: Uint8Array): MailboxMessage | undefined => {
 
 const partByte = (index: number): number => (index << 4) | MAILBOX_PARTS;
 
-const mailboxKey = (shared: Uint8Array, grantId: Bytes32): Buffer =>
-  Buffer.from(hkdfSync('sha256', shared, new Uint8Array(0), concat(INFO_PREFIX, bytes32(grantId, 'grant_id')), KEY_BYTES));
+const mailboxKey = (shared: Uint8Array, grantId: Bytes32): Uint8Array => aeadKey(shared, concat(INFO_PREFIX, bytes32(grantId, 'grant_id')));
 
 const associatedData = (part: number, ephemeral: Uint8Array, grantId: Bytes32, account: Bytes32): Uint8Array =>
   concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeral, bytes32(grantId, 'grant_id'), bytes32(account, 'account'));
@@ -118,19 +117,18 @@ const associatedData = (part: number, ephemeral: Uint8Array, grantId: Bytes32, a
 // Seals a message to `readPk` for the grant `grantId` on `account`: the inbox
 // entries to append, in order.
 export const sealMailbox = (readPk: Bytes32, grantId: Bytes32, account: Bytes32, message: MailboxMessage): readonly Uint8Array[] => {
-  const ephemeral = generateKeyPairSync('x25519');
-  const shared = x25519Shared(ephemeral.privateKey, readPk);
+  const ephemeral = x25519KeyPair();
+  const shared = x25519Shared(ephemeral.secret, readPk);
   if (shared === undefined) throw new Error('invalid_request: the shared secret with read_pk is all zero');
   const key = mailboxKey(shared, grantId);
-  const ephemeralPk = rawX25519PublicKey(ephemeral.publicKey);
+  const ephemeralPk = ephemeral.public;
   const plaintext = encode(message);
   return Array.from({ length: MAILBOX_PARTS }, (_, index) => {
     const part = partByte(index);
     const nonce = randomBytes(NONCE_BYTES);
-    const cipher = createCipheriv('aes-256-gcm', key, nonce).setAAD(associatedData(part, ephemeralPk, grantId, account));
     const chunk = plaintext.subarray(index * PART_PLAINTEXT_BYTES, (index + 1) * PART_PLAINTEXT_BYTES);
-    const ciphertext = Buffer.concat([cipher.update(chunk), cipher.final()]);
-    return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeralPk, nonce, cipher.getAuthTag(), ciphertext);
+    const { ciphertext, tag } = aeadSeal(key, nonce, associatedData(part, ephemeralPk, grantId, account), chunk);
+    return concat(Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM, part), ephemeralPk, nonce, tag, ciphertext);
   });
 };
 
@@ -143,18 +141,10 @@ const openPart = (readSecret: Bytes32, grantId: Bytes32, account: Bytes32, entry
   const index = part >> 4;
   if ((part & 0x0f) !== MAILBOX_PARTS || index >= MAILBOX_PARTS) return undefined;
   const ephemeralPk = entry.slice(EPHEMERAL_AT, NONCE_AT);
-  const shared = x25519Shared(x25519PrivateKey(readSecret), ephemeralPk);
+  const shared = x25519Shared(readSecret, ephemeralPk);
   if (shared === undefined) return undefined;
-  const decipher = createDecipheriv('aes-256-gcm', mailboxKey(shared, grantId), entry.subarray(NONCE_AT, TAG_AT)).setAAD(
-    associatedData(part, ephemeralPk, grantId, account),
-  );
-  decipher.setAuthTag(entry.subarray(TAG_AT, CIPHERTEXT_AT));
-  try {
-    const plaintext = new Uint8Array(Buffer.concat([decipher.update(entry.subarray(CIPHERTEXT_AT)), decipher.final()]));
-    return { index, ephemeral: Buffer.from(ephemeralPk).toString('hex'), plaintext };
-  } catch {
-    return undefined;
-  }
+  const plaintext = aeadOpen(mailboxKey(shared, grantId), entry.subarray(NONCE_AT, TAG_AT), associatedData(part, ephemeralPk, grantId, account), entry.subarray(CIPHERTEXT_AT), entry.subarray(TAG_AT, CIPHERTEXT_AT));
+  return plaintext === undefined ? undefined : { index, ephemeral: hexOf(ephemeralPk), plaintext };
 };
 
 // Every complete message for `grantId` among `entries` (the inbox, in

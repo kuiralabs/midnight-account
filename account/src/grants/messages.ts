@@ -27,10 +27,10 @@
 // longest one the form admits.
 
 
-import { type Bytes32, ascii, bytes32, concat, fromHex, hexOf, littleEndian } from '../crypto/bytes.ts';
+import { type Bytes32, ascii, asciiText, base64UrlOf, bytes32, concat, fromBase64Url, fromHex, hexOf, littleEndian } from '../crypto/bytes.ts';
 import type { Arm, Point } from '../crypto/curves.ts';
 import { pointCoordinates } from '../crypto/wire.ts';
-import { assertNormalisedClientId } from './clientId.ts';
+import { INVALID_REQUEST, InvalidClientId, assertNormalisedClientId } from './clientId.ts';
 import { assertEnvelope } from './envelope.ts';
 import { type GrantKey, type GrantScope, assertRecipientKind } from './recipes.ts';
 
@@ -63,6 +63,24 @@ const MAX_CLIENT_ID_BYTES = 255;
 export const GRANT_REQUEST_LINK_PREFIX = 'midnight-mandate:grant-request?r=';
 
 const ANY_COIN_KEY = 0;
+
+// A client id travels as ASCII; a byte above 0x7f is refused, never folded
+// onto an ASCII character.
+const clientIdText = (bytes: Uint8Array): string => {
+  try {
+    return asciiText(bytes);
+  } catch {
+    throw new InvalidClientId(`${INVALID_REQUEST}: client_id is not ASCII`);
+  }
+};
+
+const linkBytes = (encoded: string): Uint8Array => {
+  try {
+    return fromBase64Url(encoded);
+  } catch {
+    throw new Error(`${INVALID_REQUEST}: the link is not base64url`);
+  }
+};
 
 const assertPayee = (kind: number, payee: Bytes32): PayeeKind => {
   if (kind !== ANY_COIN_KEY && kind !== 2 && kind !== 3) throw new Error(`invalid_request: payee kind ${kind} is not any coin key (0), a coin key (2) or a contract (3)`);
@@ -115,7 +133,7 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
   const payTo = take(32);
   const payToKind = assertPayee(kind, payTo);
   const caller = version === REQUEST_VERSION_WITH_CALLER ? assertCaller(take(32)) : undefined;
-  const clientId = assertNormalisedClientId(Buffer.from(take(byte())).toString('ascii'));
+  const clientId = assertNormalisedClientId(clientIdText(take(byte())));
   if (at !== bytes.length) throw new Error('invalid_request: trailing bytes after the request');
   let granteeKey: GrantKey;
   if (armCode === ARM_CODE.v1 && envelope === 0) granteeKey = { arm: 'v1', pk };
@@ -126,11 +144,11 @@ export const decodeGrantRequest = (bytes: Uint8Array): GrantRequest => {
 };
 
 export const grantRequestLink = (request: GrantRequest): string =>
-  GRANT_REQUEST_LINK_PREFIX + Buffer.from(encodeGrantRequest(request)).toString('base64url');
+  GRANT_REQUEST_LINK_PREFIX + base64UrlOf(encodeGrantRequest(request));
 
 export const grantRequestFromLink = (link: string): GrantRequest => {
   if (!link.startsWith(GRANT_REQUEST_LINK_PREFIX)) throw new Error('invalid_request: not a grant request link');
-  return decodeGrantRequest(new Uint8Array(Buffer.from(link.slice(GRANT_REQUEST_LINK_PREFIX.length), 'base64url')));
+  return decodeGrantRequest(linkBytes(link.slice(GRANT_REQUEST_LINK_PREFIX.length)));
 };
 
 // ── JSON forms ──────────────────────────────────────────────────────────────
@@ -264,9 +282,9 @@ export const decodeSealedResponse = (bytes: Uint8Array): SealedResponse => {
 };
 
 export const sealedResponseLink = (response: SealedResponse): string =>
-  GRANT_RESPONSE_LINK_PREFIX + Buffer.from(encodeSealedResponse(response)).toString('base64url');
+  GRANT_RESPONSE_LINK_PREFIX + base64UrlOf(encodeSealedResponse(response));
 
 export const sealedResponseFromLink = (link: string): SealedResponse => {
   if (!link.startsWith(GRANT_RESPONSE_LINK_PREFIX)) throw new Error('invalid_request: not a grant response link');
-  return decodeSealedResponse(new Uint8Array(Buffer.from(link.slice(GRANT_RESPONSE_LINK_PREFIX.length), 'base64url')));
+  return decodeSealedResponse(linkBytes(link.slice(GRANT_RESPONSE_LINK_PREFIX.length)));
 };

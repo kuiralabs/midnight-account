@@ -17,9 +17,9 @@
 // info = "midnight:custody:inbox:v1") with an empty salt and 32 bytes of
 // output; the associated data is the first two container bytes.
 
-import { createCipheriv, createDecipheriv, generateKeyPairSync, hkdfSync, randomBytes } from 'node:crypto';
-import { type Bytes32, ascii, bytes32, concat, fixedWidth, littleEndianBytes } from '../crypto/bytes.ts';
-import { type X25519KeyPair, rawX25519PublicKey, x25519KeyPair, x25519PrivateKey, x25519Shared } from '../crypto/x25519.ts';
+import { aeadKey, aeadOpen, aeadSeal } from '../crypto/aead.ts';
+import { type Bytes32, ascii, bytes32, concat, fixedWidth, littleEndian, littleEndianBytes, randomBytes } from '../crypto/bytes.ts';
+import { type X25519KeyPair, x25519KeyPair, x25519Shared } from '../crypto/x25519.ts';
 import { INBOX_ENTRY_BYTES } from './recipes.ts';
 
 const VERSION = 0x01;
@@ -43,23 +43,20 @@ export const accountEncryptionKeyPair = (): X25519KeyPair => x25519KeyPair();
 // The coin description an entry seals: a `ShieldedCoinInfo`.
 export type SealedCoin = { readonly nonce: Bytes32; readonly color: Bytes32; readonly value: bigint };
 
-const aeadKey = (shared: Uint8Array): Buffer => Buffer.from(hkdfSync('sha256', shared, new Uint8Array(0), INFO, KEY_BYTES));
-
 const header = Uint8Array.of(VERSION, SUITE_X25519_HKDF_SHA256_AES_256_GCM);
 
 export const sealInboxEntry = (encKey: Bytes32, coin: SealedCoin): Uint8Array => {
-  const ephemeral = generateKeyPairSync('x25519');
-  const shared = x25519Shared(ephemeral.privateKey, encKey);
+  const ephemeral = x25519KeyPair();
+  const shared = x25519Shared(ephemeral.secret, encKey);
   if (shared === undefined) throw new Error('enc_key is of low order: no shared secret');
   const nonce = randomBytes(NONCE_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', aeadKey(shared), nonce).setAAD(header);
   const plaintext = concat(bytes32(coin.nonce, 'coin.nonce'), bytes32(coin.color, 'coin.color'), littleEndianBytes(coin.value, VALUE_BYTES).reverse());
-  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const { ciphertext, tag } = aeadSeal(aeadKey(shared, INFO), nonce, header, plaintext);
   const entry = new Uint8Array(INBOX_ENTRY_BYTES);
   entry.set(header, 0);
-  entry.set(rawX25519PublicKey(ephemeral.publicKey), EPHEMERAL_AT);
+  entry.set(ephemeral.public, EPHEMERAL_AT);
   entry.set(nonce, NONCE_AT);
-  entry.set(cipher.getAuthTag(), TAG_AT);
+  entry.set(tag, TAG_AT);
   entry.set(ciphertext, CIPHERTEXT_AT);
   return entry;
 };
@@ -71,16 +68,10 @@ export const sealInboxEntry = (encKey: Bytes32, coin: SealedCoin): Uint8Array =>
 export const openInboxEntry = (encSecret: Bytes32, entry: Uint8Array): SealedCoin | undefined => {
   fixedWidth(INBOX_ENTRY_BYTES, entry, 'InboxEntry');
   if (entry[0] !== VERSION || entry[1] !== SUITE_X25519_HKDF_SHA256_AES_256_GCM) return undefined;
-  const shared = x25519Shared(x25519PrivateKey(encSecret), entry.slice(EPHEMERAL_AT, NONCE_AT));
+  const shared = x25519Shared(encSecret, entry.slice(EPHEMERAL_AT, NONCE_AT));
   if (shared === undefined) return undefined;
-  const decipher = createDecipheriv('aes-256-gcm', aeadKey(shared), entry.subarray(NONCE_AT, TAG_AT)).setAAD(header);
-  decipher.setAuthTag(entry.subarray(TAG_AT, CIPHERTEXT_AT));
-  let plaintext: Buffer;
-  try {
-    plaintext = Buffer.concat([decipher.update(entry.subarray(CIPHERTEXT_AT, PADDING_AT)), decipher.final()]);
-  } catch {
-    return undefined;
-  }
-  const value = BigInt(`0x${plaintext.subarray(64).toString('hex')}`);
-  return { nonce: new Uint8Array(plaintext.subarray(0, 32)), color: new Uint8Array(plaintext.subarray(32, 64)), value };
+  const plaintext = aeadOpen(aeadKey(shared, INFO), entry.subarray(NONCE_AT, TAG_AT), header, entry.subarray(CIPHERTEXT_AT, PADDING_AT), entry.subarray(TAG_AT, CIPHERTEXT_AT));
+  if (plaintext === undefined) return undefined;
+  const value = littleEndian(plaintext.slice(64).reverse());
+  return { nonce: plaintext.slice(0, 32), color: plaintext.slice(32, 64), value };
 };

@@ -3,8 +3,8 @@
 // share. The off-chain v1 form of the grants draft section 3.4 (key-prefixed,
 // reduced mod r_J) is a different construction and is not this one.
 
-import { createHash, randomBytes } from 'node:crypto';
-import { type Bytes32, bytes32, concat, littleEndian, littleEndianBytes, pad, sha256 } from './bytes.ts';
+import { sha512 } from '@noble/hashes/sha2.js';
+import { type Bytes32, bytes32, concat, littleEndian, littleEndianBytes, pad, randomBytes, sha256 } from './bytes.ts';
 import { FIELD_MODULUS, type Point, pointsEqual } from './curves.ts';
 import { JUBJUB_GENERATOR, JUBJUB_IDENTITY, JUBJUB_ORDER, isCanonicalJubjubPoint, jubjubAdd, jubjubMul } from './jubjub.ts';
 import type { JubjubSignature } from './wire.ts';
@@ -60,10 +60,8 @@ export type V1Signature = JubjubSignature & { readonly grindNonce: bigint };
 export const signV1 = (sk: bigint, challengeFor: (sigR: Point, grindNonce: bigint) => Uint8Array): V1Signature => {
   const call = challengeFor(JUBJUB_IDENTITY, 0n);
   for (;;) {
-    const hedge = createHash('sha512')
-      .update(concat(pad(SCALAR_BYTES, NONCE_TAG), littleEndianBytes(sk, SCALAR_BYTES), randomBytes(SCALAR_BYTES), call))
-      .digest();
-    const r = littleEndian(new Uint8Array(hedge)) % JUBJUB_ORDER;
+    const hedge = sha512(concat(pad(SCALAR_BYTES, NONCE_TAG), littleEndianBytes(sk, SCALAR_BYTES), randomBytes(SCALAR_BYTES), call));
+    const r = littleEndian(hedge) % JUBJUB_ORDER;
     if (r === 0n) continue;
     const sigR = jubjubMul(JUBJUB_GENERATOR, r);
     const grindNonce = grindNonceFor((nonce) => challengeFor(sigR, nonce));
