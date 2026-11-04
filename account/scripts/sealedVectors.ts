@@ -12,9 +12,11 @@
 //   node scripts/sealedVectors.ts --write   write test/fixtures/sealed-forms-v1.json
 
 import { createCipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 
 export const VECTORS_PATH = new URL('../test/fixtures/sealed-forms-v1.json', import.meta.url);
+// The kept device vectors (scripts/deviceVectors.ts), whose JubJub attestation the owner-device vector seals.
+const DEVICE_VECTORS_PATH = new URL('../test/fixtures/device-v1.json', import.meta.url);
 
 const ENTRY_BYTES = 192;
 const KEY_BYTES = 32;
@@ -119,6 +121,16 @@ const ownerMailbox = () => {
   return { ...sealed, kind: 'secret', secret: hex(secret) };
 };
 
+// The owner-device mailbox's third kind: a device's attested read key, kind
+// 0x03 then the attestation's bytes, two entries.
+const ownerDevice = () => {
+  const { devices } = JSON.parse(readFileSync(DEVICE_VECTORS_PATH, 'utf8')) as { readonly devices: readonly { readonly attestation: string }[] };
+  const attestation = devices[0]?.attestation;
+  if (attestation === undefined) throw new Error('device-v1.json holds no device');
+  const sealed = parts('owner device', 2, Buffer.concat([Buffer.from('kuiralabs:owner:mailbox:v1'), recipientPk]), (part, ephemeralPk) => Buffer.concat([Buffer.from([0x02, 0x01, part]), ephemeralPk, recipientPk, account]), Buffer.concat([Buffer.from([0x03]), Buffer.from(attestation, 'hex')]));
+  return { ...sealed, kind: 'device', attestation };
+};
+
 export const sealedVectors = () => ({
   description: 'The account library sealed forms, built on node:crypto from fixed inputs by scripts/sealedVectors.ts',
   recipient: { secret: hex(recipientSecret), public: hex(recipientPk) },
@@ -128,6 +140,7 @@ export const sealedVectors = () => ({
   viewSeal: viewSeal(),
   grantMailbox: grantMailbox(),
   ownerMailbox: ownerMailbox(),
+  ownerDevice: ownerDevice(),
 });
 
 export const sealedVectorsJson = (): string => `${JSON.stringify(sealedVectors(), undefined, 2)}\n`;

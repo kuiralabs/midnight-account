@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { VECTORS_PATH, sealedVectors, sealedVectorsJson } from '../scripts/sealedVectors.ts';
-import { fromHex, hexOf, openInboxEntry, openMailbox, openOwnerMessages, openView, x25519PublicOf } from '../src/index.ts';
+import { fromHex, hexOf, openInboxEntry, openMailbox, openOwnerMessages, openView, readKeyAttestationBytes, x25519PublicOf } from '../src/index.ts';
 
 const bytes = (hex: string): Uint8Array => fromHex(hex, hex.length / 2);
 const vectors = sealedVectors();
@@ -27,7 +27,7 @@ describe('the sealed-form vectors', () => {
     assert.equal(hexOf(x25519PublicOf(readSecret)), vectors.recipient.public);
     assert.equal(ephemeralIn(vectors.inbox.entry, EPHEMERAL_AT.inbox), hexOf(x25519PublicOf(bytes(vectors.inbox.ephemeralSecret))));
     assert.equal(ephemeralIn(vectors.viewSeal.seal, EPHEMERAL_AT.viewSeal), hexOf(x25519PublicOf(bytes(vectors.viewSeal.ephemeralSecret))));
-    for (const { entries, ephemeralSecret } of [vectors.grantMailbox, vectors.ownerMailbox]) {
+    for (const { entries, ephemeralSecret } of [vectors.grantMailbox, vectors.ownerMailbox, vectors.ownerDevice]) {
       for (const entry of entries) assert.equal(ephemeralIn(entry, EPHEMERAL_AT.mailbox), hexOf(x25519PublicOf(bytes(ephemeralSecret))));
     }
   });
@@ -70,6 +70,14 @@ describe('the sealed-form vectors', () => {
       messages.map((message) => (message.kind === 'secret' ? hexOf(message.secret) : message.kind)),
       [vectors.ownerMailbox.secret],
     );
+  });
+
+  it("open, as the owner-device mailbox's third kind, to a device's attested read key", () => {
+    const messages = openOwnerMessages(readSecret, account, vectors.ownerDevice.entries.map(bytes));
+    assert.equal(messages.length, 1);
+    const [message] = messages;
+    assert.ok(message !== undefined && message.kind === 'device');
+    assert.equal(hexOf(readKeyAttestationBytes(message.attestation)), vectors.ownerDevice.attestation);
   });
 
   it('open to nothing under another account or grant', () => {
