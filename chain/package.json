@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
-  "version": "0.3.0-rc.2",
+  "version": "0.3.0-rc.3",
   "type": "module",
   "description": "The account contract's SDK on ledger 9, over midnight-js 5: a context and ports the application gives, a wallet-free reader, the owner's and the agent's sessions, composed contract payments, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",
@@ -68,7 +68,7 @@
     "compile:stagenet": "compact compile +0.33.0-rc.2 --feature-zkir-v3 ../account/contract/stagenet/Account.compact managed/AccountStagenet"
   },
   "dependencies": {
-    "@kuiralabs/midnight-account": "0.2.0-rc.0",
+    "@kuiralabs/midnight-account": "0.2.0-rc.1",
     "@scure/base": "2.0.0"
   },
   "devDependencies": {

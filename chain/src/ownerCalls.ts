@@ -4,7 +4,7 @@
 // holder's use counter from the `devices` set (MIP-0013 section 4), so a call
 // that failed in part can never leave it wrong.
 
-import { type Bytes32, type GrantScope, type HeldCoin, type Point, issueArguments, issueCall, pointCoordinates } from '@kuiralabs/midnight-account';
+import { type Bytes32, type GrantScope, type HeldCoin, INBOX_BATCH_SIZE, INBOX_ENTRY_BYTES, type Point, issueArguments, issueCall, pointCoordinates } from '@kuiralabs/midnight-account';
 import { createUnprovenCallTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import type { UnprovenCall } from './compose.ts';
@@ -85,6 +85,20 @@ export const ownerCalls = (connection: Connection, device: OwnerDevice) => {
         device.arm === 'v1'
           ? await account.callTx.append_inbox_with_jubjub(entry, ...device.authorise(self, call, nonce))
           : await account.callTx.append_inbox_with_k256(entry, ...device.authorise(self, call, nonce)),
+      );
+    },
+
+    // Up to INBOX_BATCH_SIZE entries under one signature, in one transaction;
+    // the contract takes every slot, those not in use zero.
+    appendInboxBatch: async (entries: readonly Uint8Array[]) => {
+      const call = { circuit: 'append_inbox_batch', entries } as const;
+      const slots = Array.from({ length: INBOX_BATCH_SIZE }, (_, index) => entries[index] ?? new Uint8Array(INBOX_ENTRY_BYTES));
+      const count = BigInt(entries.length);
+      const nonce = await authNonce();
+      return gated(async () =>
+        device.arm === 'v1'
+          ? await account.callTx.append_inbox_batch_with_jubjub(slots, count, ...device.authorise(self, call, nonce))
+          : await account.callTx.append_inbox_batch_with_k256(slots, count, ...device.authorise(self, call, nonce)),
       );
     },
 

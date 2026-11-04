@@ -49,7 +49,7 @@ import type { GrantRecord as LedgerGrantRecord, Ledger } from '../managed/Accoun
 import { DeviceNotOnAccountError, type OwnerDevice, deviceKeyOf, isLiveDevice, liveDeviceEntry } from './device.ts';
 import type { Connection } from './connect.ts';
 import type { Clock } from './context.ts';
-import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
+import { type IssuedResponse, appendEntries, inboxEntries } from './mailbox.ts';
 import type { OwnerRecord, OwnerStore, Roster, RosterEntry } from './ownerStore.ts';
 import { timedStep } from './progress.ts';
 import { ACCOUNT_BUILD_NAME, supportsCallerPin } from './build.ts';
@@ -142,11 +142,10 @@ const openRoster = (session: Session) => {
   const upsert = (entry: RosterEntry): void => save({ ...file, entries: [...file.entries.filter((listed) => listed.grantId !== entry.grantId), entry] });
   const oweRotation = (reason: string): void => save({ ...file, rotationOwed: reason });
 
-  // Seals the current secret to a roster entry's read key, only if the record
-  // on chain names that key: to the session's courier first, the fallback a QR
-  // code or link would carry, then into the account's inbox, the grant
-  // mailbox the grantee reads from chain.
-  const sealTo = async (entry: RosterEntry, record: LedgerGrantRecord): Promise<IssuedResponse> => {
+  // The current secret sealed to a roster entry's read key, only if the record
+  // on chain names that key, and handed to the session's courier, the
+  // fallback a QR code or link would carry; the mailbox append is the caller's.
+  const sealedFor = (entry: RosterEntry, record: LedgerGrantRecord): IssuedResponse => {
     if (entry.readPk === undefined || entry.scope === undefined || entry.slot === undefined) throw new Error(`the roster holds no read key for ${entry.grantId}`);
     const readPk = fromHex(entry.readPk, 32);
     if (hexOf(readPkHash(readPk)) !== hexOf(record.scope.read_pk_hash)) {
@@ -159,7 +158,19 @@ const openRoster = (session: Session) => {
     const parts = sealMailbox(readPk, grantId, session.self, { salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, encSecret: session.encSecret(), ...(scope.caller === undefined ? {} : { caller: scope.caller }) });
     const response: IssuedResponse = { grantId, slot: entry.slot, parts };
     session.courier?.(response);
-    await timedStep(progress, 'append-inbox', () => appendToMailbox(session.calls.appendInbox, parts), { parts: parts.length });
+    return response;
+  };
+
+  // Appends entries to the inbox, as one step of progress.
+  const appendAll = async (entries: readonly Uint8Array[]): Promise<void> => {
+    if (entries.length > 0) await timedStep(progress, 'append-inbox', () => appendEntries(session.calls, entries), { parts: entries.length });
+  };
+
+  // One sealed message, two transports: the courier first, then the grant
+  // mailbox on chain, which the grantee reads.
+  const sealTo = async (entry: RosterEntry, record: LedgerGrantRecord): Promise<IssuedResponse> => {
+    const response = sealedFor(entry, record);
+    await appendAll(response.parts);
     return response;
   };
 
@@ -169,14 +180,22 @@ const openRoster = (session: Session) => {
     return { grantId: fromHex(entry.grantId, 32), slot: entry.slot, readPk: fromHex(entry.readPk, 32), salt: scope.salt, object: scope.object, rpIdHash: scope.rpIdHash, ...(scope.caller === undefined ? {} : { caller: scope.caller }) };
   };
 
+  // A grant just issued: its response sealed to the agent (the courier gets it
+  // first) and its view to every other owner device, appended together.
+  const sealAndShare = async (entry: RosterEntry, record: LedgerGrantRecord): Promise<IssuedResponse> => {
+    const response = sealedFor(entry, record);
+    const view = viewOf(entry);
+    const shared = view === undefined ? [] : (await session.otherDeviceReadKeys()).flatMap((readKey) => sealOwnerGrant(readKey, session.self, view));
+    await appendAll([...response.parts, ...shared]);
+    return response;
+  };
+
   // The view of a grant this device issued, sealed to every other owner
   // device, so it can re-seal to the grant and revoke it; then the debt cleared.
   const shareWithDevices = async (entry: RosterEntry): Promise<void> => {
     const view = viewOf(entry);
     if (view === undefined) return;
-    for (const readKey of await session.otherDeviceReadKeys()) {
-      await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(readKey, session.self, view));
-    }
+    await appendAll((await session.otherDeviceReadKeys()).flatMap((readKey) => sealOwnerGrant(readKey, session.self, view)));
     update(entry.grantId, (shared) => ({ ...shared, deviceSharePending: false }));
   };
 
@@ -191,20 +210,17 @@ const openRoster = (session: Session) => {
       const state = await session.readLedger();
       if (!isLiveDevice(state, session.self, joining.key)) continue;
       const to = joining.readKey;
-      await timedStep(progress, 'welcome-device', async () => {
-        await appendToMailbox(session.calls.appendInbox, sealOwnerSecret(to, session.self, session.encSecret()));
-        const others = (await session.liveAttestations()).filter((attestation) => attestationHex(attestation) !== attestationHex(joining));
-        for (const attestation of [session.ownAttestation(), ...others]) {
-          await appendToMailbox(session.calls.appendInbox, sealOwnerDevice(to, session.self, attestation));
-        }
-        for (const entry of file.entries.filter((candidate) => candidate.status === 'issued' && liveRecord(state, candidate.grantId, clock()) !== undefined)) {
-          const view = viewOf(entry);
-          if (view !== undefined) await appendToMailbox(session.calls.appendInbox, sealOwnerGrant(to, session.self, view));
-        }
-        for (const attestation of others) {
-          await appendToMailbox(session.calls.appendInbox, sealOwnerDevice(attestation.readKey, session.self, joining));
-        }
-      });
+      const others = (await session.liveAttestations()).filter((attestation) => attestationHex(attestation) !== attestationHex(joining));
+      const views = file.entries
+        .filter((candidate) => candidate.status === 'issued' && liveRecord(state, candidate.grantId, clock()) !== undefined)
+        .flatMap((entry) => viewOf(entry) ?? []);
+      const entries = [
+        ...sealOwnerSecret(to, session.self, session.encSecret()),
+        ...[session.ownAttestation(), ...others].flatMap((attestation) => sealOwnerDevice(to, session.self, attestation)),
+        ...views.flatMap((view) => sealOwnerGrant(to, session.self, view)),
+        ...others.flatMap((attestation) => sealOwnerDevice(attestation.readKey, session.self, joining)),
+      ];
+      await timedStep(progress, 'welcome-device', () => appendEntries(session.calls, entries), { parts: entries.length });
       session.clearJoining(joining);
     }
   };
@@ -255,24 +271,47 @@ const openRoster = (session: Session) => {
 
   // Every marked grant is re-sealed; one that fails stays marked for the
   // next run, which retries it without rotating again, and the others go on.
-  const resealMarked = async (): Promise<void> => {
+  type Reseals = { readonly parts: readonly Uint8Array[]; readonly resealed: readonly RosterEntry[]; readonly lapsed: readonly RosterEntry[]; readonly failures: readonly string[] };
+
+  // The re-seal every marked grant is owed, built; a grant that can't be
+  // re-sealed stays marked for the next run, and the others go on.
+  const resealsOwed = async (): Promise<Reseals> => {
     const state = await session.readLedger();
     const failures: string[] = [];
+    const resealed: RosterEntry[] = [];
+    const lapsed: RosterEntry[] = [];
+    const parts: Uint8Array[] = [];
     for (const entry of file.entries.filter((candidate) => candidate.resealPending === true)) {
       const record = liveRecord(state, entry.grantId, clock());
-      const isResealed = record !== undefined && entry.status === 'issued';
-      if (isResealed) {
-        try {
-          await sealTo(entry, record);
-        } catch (error) {
-          failures.push(`${entry.grantId}: ${error instanceof Error ? error.message : String(error)}`);
-          continue;
-        }
-        progress({ kind: 'resealed', slot: entry.slot });
+      if (record === undefined || entry.status !== 'issued') {
+        lapsed.push(entry);
+        continue;
       }
-      update(entry.grantId, (marked) => ({ ...marked, resealPending: false, reseals: (marked.reseals ?? 0) + (isResealed ? 1 : 0) }));
+      try {
+        parts.push(...sealedFor(entry, record).parts);
+        resealed.push(entry);
+      } catch (error) {
+        failures.push(`${entry.grantId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
     }
+    return { parts, resealed, lapsed, failures };
+  };
+
+  // Once the re-seals have landed: each grant unmarked. A failure to append
+  // never reaches here, so it leaves them all marked, for the next run.
+  const resealsDone = ({ resealed, lapsed, failures }: Reseals): void => {
+    for (const entry of resealed) {
+      progress({ kind: 'resealed', slot: entry.slot });
+      update(entry.grantId, (marked) => ({ ...marked, resealPending: false, reseals: (marked.reseals ?? 0) + 1 }));
+    }
+    for (const entry of lapsed) update(entry.grantId, (marked) => ({ ...marked, resealPending: false }));
     if (failures.length > 0) throw new Error(`re-seals left marked for the next run:\n${failures.join('\n')}`);
+  };
+
+  const resealMarked = async (): Promise<void> => {
+    const owed = await resealsOwed();
+    await appendAll(owed.parts);
+    resealsDone(owed);
   };
 
   // Rotates `enc_key` with every other live, issued read grant marked for a
@@ -290,8 +329,16 @@ const openRoster = (session: Session) => {
     for (const entry of file.entries.filter((candidate) => candidate.status === 'unlisted')) {
       progress({ kind: 'unlisted-grant', grantId: entry.grantId });
     }
-    const reencrypted = await timedStep(progress, 'rotate-enc-key', () => session.rotateEncKey(), { reason });
-    progress({ kind: 'reencrypted', coins: reencrypted });
+    await timedStep(progress, 'rotate-enc-key', () => session.rotateOnly(), { reason });
+    // Everything the rotation owes the inbox, together: the held coins
+    // re-encrypted, the secret to the other devices, and every marked grant's
+    // re-seal, in as few transactions as the batch allows.
+    const afterRotation = await session.owedAfterRotation();
+    const reseals = await resealsOwed();
+    await appendAll([...afterRotation.entries, ...reseals.parts]);
+    afterRotation.settle();
+    progress({ kind: 'reencrypted', coins: afterRotation.reencrypted });
+    resealsDone(reseals);
   };
 
   const rotateAndReseal = async (reason: string, exceptGrantId?: string): Promise<void> => {
@@ -369,7 +416,7 @@ const openRoster = (session: Session) => {
     return sealed;
   };
 
-  return { entries, update, upsert, sealTo, shareWithDevices, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
+  return { entries, update, upsert, sealTo, sealAndShare, shareWithDevices, rotateAndReseal, oweRotation, settleOwedRotation, finishInterrupted };
 };
 
 // What a revocation names: one revocable grant, by grant id or by a slot that
@@ -460,9 +507,11 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   await timedStep(session.context.progress, 'issue-grant', () => session.calls.issueGrant(fromHex(grantId, 32), scope));
   const record = liveRecord(await session.readLedger(), grantId, session.context.clock());
   if (record === undefined) throw new Error('the issued grant is not live on chain');
-  const response = await roster.sealTo(entry, record);
-  roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued', deviceSharePending: true }));
-  await roster.shareWithDevices({ ...entry, status: 'issued' });
+  // The response to the agent and the grant's view to every other owner
+  // device, together. Interrupted before they land, the grant is still
+  // `issuing`, and the next run seals and shares it (finishInterrupted).
+  const response = await roster.sealAndShare(entry, record);
+  roster.update(grantId, (issuing) => ({ ...issuing, status: 'issued', deviceSharePending: false }));
   return { ...response, scope, resumed: false };
 };
 

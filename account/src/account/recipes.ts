@@ -71,7 +71,12 @@ export type AccountCall =
   | { readonly circuit: 'add_device'; readonly newPk: Point }
   | { readonly circuit: 'remove_device'; readonly entry: Bytes32 }
   | { readonly circuit: 'rotate_enc_key'; readonly newKey: Bytes32 }
-  | { readonly circuit: 'append_inbox'; readonly entry: Uint8Array };
+  | { readonly circuit: 'append_inbox'; readonly entry: Uint8Array }
+  | { readonly circuit: 'append_inbox_batch'; readonly entries: readonly Uint8Array[] };
+
+// The most entries one `append_inbox_batch` appends: its arguments are a
+// vector of this many entries and the count of those in use, the rest zero.
+export const INBOX_BATCH_SIZE = 4;
 
 // The account's device-gated circuits (MIP-0012 sections 5 to 6.7, MIP-0013
 // section 6).
@@ -83,7 +88,16 @@ export const ACCOUNT_GATED_CIRCUITS = [
   'remove_device',
   'rotate_enc_key',
   'append_inbox',
+  'append_inbox_batch',
 ] as const satisfies readonly AccountCall['circuit'][];
+
+// A batch's arguments: INBOX_BATCH_SIZE entries, those not in use all zero,
+// then how many are in use (1 to INBOX_BATCH_SIZE).
+export const inboxBatchElements = (entries: readonly Uint8Array[]): Uint8Array => {
+  if (entries.length < 1 || entries.length > INBOX_BATCH_SIZE) throw new Error(`a batch appends 1 to ${INBOX_BATCH_SIZE} entries, not ${entries.length}`);
+  const slots = Array.from({ length: INBOX_BATCH_SIZE }, (_, index) => (index < entries.length ? fixedWidth(INBOX_ENTRY_BYTES, entries[index] ?? new Uint8Array(), 'entry') : new Uint8Array(INBOX_ENTRY_BYTES)));
+  return concat(...slots, u8(entries.length));
+};
 
 // An account call's arguments, then the values its witnesses return.
 export const accountCallElements = (call: AccountCall): Uint8Array => {
@@ -101,6 +115,8 @@ export const accountCallElements = (call: AccountCall): Uint8Array => {
       return bytes32(call.newKey, 'new_key');
     case 'append_inbox':
       return fixedWidth(INBOX_ENTRY_BYTES, call.entry, 'entry');
+    case 'append_inbox_batch':
+      return inboxBatchElements(call.entries);
   }
 };
 

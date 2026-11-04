@@ -146,6 +146,11 @@ pure circuit dst_auth_k1_append_inbox(): Bytes<32> {
   return [0, 123, 0, 101, 147, 237, 231, 25, 118, 20, 5, 218, 40, 143, 84, 42, 128, 52, 12, 146, 3, 105, 131, 97, 29, 81, 231, 74, 139, 214, 100, 126] as Bytes<32>;
 }
 
+// "midnight:account:auth:k1:v1:append_inbox_batch"
+pure circuit dst_auth_k1_append_inbox_batch(): Bytes<32> {
+  return [82, 197, 62, 132, 165, 120, 16, 75, 31, 56, 95, 126, 90, 250, 96, 56, 93, 54, 135, 90, 198, 36, 56, 217, 38, 61, 48, 139, 225, 86, 96, 219] as Bytes<32>;
+}
+
 // "midnight:account:auth:k1:v1:issue_grant"
 pure circuit dst_auth_k1_issue_grant(): Bytes<32> {
   return [162, 205, 77, 16, 157, 22, 61, 15, 223, 163, 2, 66, 152, 158, 83, 34, 59, 75, 129, 58, 184, 20, 237, 89, 157, 179, 82, 199, 139, 57, 37, 68] as Bytes<32>;
@@ -209,6 +214,11 @@ pure circuit dst_auth_v1_rotate_enc_key(): Bytes<32> {
 // "midnight:account:auth:v1:append_inbox"
 pure circuit dst_auth_v1_append_inbox(): Bytes<32> {
   return [55, 109, 21, 130, 157, 99, 1, 98, 239, 67, 57, 255, 69, 58, 103, 93, 114, 204, 105, 97, 7, 245, 203, 148, 99, 196, 125, 220, 9, 43, 184, 169] as Bytes<32>;
+}
+
+// "midnight:account:auth:v1:append_inbox_batch"
+pure circuit dst_auth_v1_append_inbox_batch(): Bytes<32> {
+  return [164, 159, 32, 140, 161, 29, 59, 205, 25, 110, 59, 36, 142, 162, 187, 246, 65, 191, 120, 83, 26, 179, 26, 189, 228, 123, 202, 250, 66, 255, 114, 198] as Bytes<32>;
 }
 
 // "midnight:account:auth:v1:issue_grant"
@@ -542,6 +552,22 @@ circuit release_unshielded(color: Bytes<32>, amount: Uint<128>, recipient: UserA
 circuit append_inbox_entry(entry: Bytes<192>): [] {
   inbox.insert(inbox_count, entry);
   inbox_count = (inbox_count + 1) as Uint<64>;
+}
+
+// Up to four entries under one device signature: the first `count` are
+// appended in order, and those after must be zero, so the arguments a
+// challenge binds are the only ones it accepts.
+circuit append_inbox_entries(entries: Vector<4, Bytes<192>>, count: Uint<8>): [] {
+  // How many entries are in use is public: each one appended is.
+  const used = disclose(count);
+  assert(used >= 1 && used <= 4, "a batch appends 1 to 4 entries");
+  for (const i of 0..4) {
+    if (i < used) {
+      append_inbox_entry(disclose(entries[i]));
+    } else {
+      assert(entries[i] == default<Bytes<192>>, "an unused batch entry is not zero");
+    }
+  }
 }
 
 // MIP-0012 section 6.3: the qualified coin comes from the wallet-local coin
@@ -933,6 +959,15 @@ export pure circuit challenge_append_inbox_with_jubjub(
     [dst_auth_v1_append_inbox(), self, sig_r, pk, entry, auth_nonce, grind_nonce]);
 }
 
+export pure circuit challenge_append_inbox_batch_with_jubjub(
+  self: ContractAddress, sig_r: JubjubPoint, pk: JubjubPoint,
+  entries: Vector<4, Bytes<192>>, count: Uint<8>,
+  auth_nonce: Uint<64>, grind_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, JubjubPoint, JubjubPoint, Vector<4, Bytes<192>>, Uint<8>, Uint<64>, Uint<64>]>(
+    [dst_auth_v1_append_inbox_batch(), self, sig_r, pk, entries, count, auth_nonce, grind_nonce]);
+}
+
 // ── Challenges of the k1 device arm (schemes draft section 2.2) ──────────────
 //
 // [DST, self, x, y, ...args, ...witness values, auth_nonce]: no signature
@@ -1000,6 +1035,15 @@ export pure circuit challenge_append_inbox_with_k256(
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Bytes<192>, Uint<64>]>(
     [dst_auth_k1_append_inbox(), self, x, y, entry, auth_nonce]);
+}
+
+export pure circuit challenge_append_inbox_batch_with_k256(
+  self: ContractAddress, x: Bytes<32>, y: Bytes<32>,
+  entries: Vector<4, Bytes<192>>, count: Uint<8>,
+  auth_nonce: Uint<64>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, ContractAddress, Bytes<32>, Bytes<32>, Vector<4, Bytes<192>>, Uint<8>, Uint<64>]>(
+    [dst_auth_k1_append_inbox_batch(), self, x, y, entries, count, auth_nonce]);
 }
 
 // ── Gated circuits of the JubJub device arm ──────────────────────────────────
@@ -1071,6 +1115,16 @@ export circuit append_inbox_with_jubjub(
 ): [] {
   authorise_with_jubjub(pk, use_counter, challenge_append_inbox_with_jubjub(kernel.self(), sig_r, pk, entry, auth_nonce, grind_nonce), sig_r, sig_s);
   append_inbox_entry(disclose(entry));
+}
+
+// Several inbox entries under one signature: the owner-device and grant
+// mailboxes' parts, and the re-seals a rotation owes, in fewer transactions.
+export circuit append_inbox_batch_with_jubjub(
+  entries: Vector<4, Bytes<192>>, count: Uint<8>,
+  pk: JubjubPoint, use_counter: Uint<64>, sig_r: JubjubPoint, sig_s: Field, grind_nonce: Uint<64>
+): [] {
+  authorise_with_jubjub(pk, use_counter, challenge_append_inbox_batch_with_jubjub(kernel.self(), sig_r, pk, entries, count, auth_nonce, grind_nonce), sig_r, sig_s);
+  append_inbox_entries(entries, count);
 }
 
 // ── Grant lifecycle on the JubJub device arm (grants draft section 6.1) ──────
@@ -1179,6 +1233,15 @@ export circuit append_inbox_with_k256(
   const [x, y] = k1_coordinates(pk);
   authorise_with_k256(pk, x, y, envelope, use_counter, challenge_append_inbox_with_k256(kernel.self(), x, y, entry, auth_nonce), sig);
   append_inbox_entry(disclose(entry));
+}
+
+export circuit append_inbox_batch_with_k256(
+  entries: Vector<4, Bytes<192>>, count: Uint<8>,
+  pk: Secp256k1Point, envelope: Uint<8>, use_counter: Uint<64>, sig: Secp256k1EcdsaSignature
+): [] {
+  const [x, y] = k1_coordinates(pk);
+  authorise_with_k256(pk, x, y, envelope, use_counter, challenge_append_inbox_batch_with_k256(kernel.self(), x, y, entries, count, auth_nonce), sig);
+  append_inbox_entries(entries, count);
 }
 
 // ── Grant lifecycle on the k1 device arm (grants draft section 6.1) ──────────

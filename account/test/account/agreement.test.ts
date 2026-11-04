@@ -52,6 +52,9 @@ describe('compiled derivations equal the recipes (JubJub device arm)', () => {
   });
 
   const [color, amount, entry, key, entry192] = [bytes(32), uint(128), bytes(32), bytes(32), bytes(192)];
+  // A batch of three entries: the contract takes all four slots, the unused one zero.
+  const batch = [bytes(192), bytes(192), bytes(192)];
+  const batchSlots = [...batch, new Uint8Array(192)];
   const recipient = bytes(32);
   const newPk = v1PublicKey(v1SecretKey());
 
@@ -80,6 +83,11 @@ describe('compiled derivations equal the recipes (JubJub device arm)', () => {
     ['remove_device', () => pureCircuits.challenge_remove_device_with_jubjub(address, rSigR, rPk, entry, authNonce, grindNonce), { circuit: 'remove_device', entry }],
     ['rotate_enc_key', () => pureCircuits.challenge_rotate_enc_key_with_jubjub(address, rSigR, rPk, key, authNonce, grindNonce), { circuit: 'rotate_enc_key', newKey: key }],
     ['append_inbox', () => pureCircuits.challenge_append_inbox_with_jubjub(address, rSigR, rPk, entry192, authNonce, grindNonce), { circuit: 'append_inbox', entry: entry192 }],
+    [
+      'append_inbox_batch',
+      () => pureCircuits.challenge_append_inbox_batch_with_jubjub(address, rSigR, rPk, batchSlots, BigInt(batch.length), authNonce, grindNonce),
+      { circuit: 'append_inbox_batch', entries: batch },
+    ],
   ];
 
   for (const [name, compiled, call] of cases) {
@@ -111,6 +119,9 @@ describe('compiled derivations equal the recipes (k1 device arm)', () => {
   }
 
   const [color, amount, entry, key, entry192, recipient] = [bytes(32), uint(128), bytes(32), bytes(32), bytes(192), bytes(32)];
+  // A batch of three entries: the contract takes all four slots, the unused one zero.
+  const batch = [bytes(192), bytes(192), bytes(192)];
+  const batchSlots = [...batch, new Uint8Array(192)];
   const newPk = v1PublicKey(v1SecretKey());
 
   const cases: readonly (readonly [string, () => Uint8Array, DeviceCall])[] = [
@@ -133,6 +144,11 @@ describe('compiled derivations equal the recipes (k1 device arm)', () => {
     ['remove_device', () => pureCircuits.challenge_remove_device_with_k256(address, x, y, entry, authNonce), { circuit: 'remove_device', entry }],
     ['rotate_enc_key', () => pureCircuits.challenge_rotate_enc_key_with_k256(address, x, y, key, authNonce), { circuit: 'rotate_enc_key', newKey: key }],
     ['append_inbox', () => pureCircuits.challenge_append_inbox_with_k256(address, x, y, entry192, authNonce), { circuit: 'append_inbox', entry: entry192 }],
+    [
+      'append_inbox_batch',
+      () => pureCircuits.challenge_append_inbox_batch_with_k256(address, x, y, batchSlots, BigInt(batch.length), authNonce),
+      { circuit: 'append_inbox_batch', entries: batch },
+    ],
   ];
 
   for (const [name, compiled, call] of cases) {

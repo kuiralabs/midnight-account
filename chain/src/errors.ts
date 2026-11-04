@@ -7,8 +7,10 @@
 
 // Every assertion of the account contract.
 export const ACCOUNT_ASSERTIONS = [
+  'a batch appends 1 to 4 entries',
   'absent caller with an address',
   'already activated',
+  'an unused batch entry is not zero',
   'boot commitment is zero',
   'caller commits to the zero sentinel',
   'caller not a contract',

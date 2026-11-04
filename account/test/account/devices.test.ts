@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { beforeEach, describe, it } from 'node:test';
-import { FIELD_MODULUS, JUBJUB_IDENTITY, type Point, isOnJubjub } from '../../src/index.ts';
+import { FIELD_MODULUS, JUBJUB_IDENTITY, type Point, concat, deviceChallengePreimageOf, isOnJubjub, signV1, u8 } from '../../src/index.ts';
 import { MIXED_ORDER_FOUR, MIXED_ORDER_TWO, ORDER_FOUR, ORDER_TWO, SQRT_MINUS_ONE } from '../curvePoints.ts';
 import { Account, V1_MISMATCH } from './AccountSimulator.ts';
 import { JubjubDevice } from './devices.ts';
@@ -117,5 +117,51 @@ describe('the encryption key and the inbox', () => {
     const state = await account.state();
     assert.equal(state.inbox_count, 1n);
     assert.deepEqual(state.inbox.lookup(0n), entry);
+  });
+
+  // The batch's four slots as the contract takes them: the entries, then zero.
+  const slots = (entries: readonly Uint8Array[]): Uint8Array[] => Array.from({ length: 4 }, (_, index) => entries[index] ?? new Uint8Array(192));
+
+  it('append_inbox_batch appends its entries in order under one device signature', async () => {
+    const entries = [inboxEntry(1), inboxEntry(2), inboxEntry(3)];
+    await account.asDevice(account.bootDevice, { circuit: 'append_inbox_batch', entries }, (auth) =>
+      account.circuits.append_inbox_batch_with_jubjub(slots(entries), 3n, ...auth),
+    );
+    const state = await account.state();
+    assert.equal(state.inbox_count, 3n);
+    assert.deepEqual([0n, 1n, 2n].map((index) => state.inbox.lookup(index)), entries);
+  });
+
+  // A batch signed over exactly these slots and count, as no recipe would make
+  // it: the contract's own checks must refuse what the signature allows.
+  const signedRaw = async (batchSlots: readonly Uint8Array[], count: bigint) => {
+    const device = account.bootDevice as JubjubDevice;
+    const { auth_nonce } = await account.state();
+    const elements = concat(...batchSlots, u8(Number(count)));
+    const { sigR, s, grindNonce } = signV1(device.sk, (announcement, grind) =>
+      deviceChallengePreimageOf(account.self, { arm: 'v1', pk: device.pk, sigR: announcement, grindNonce: grind }, 'append_inbox_batch', elements, auth_nonce),
+    );
+    return account.circuits.append_inbox_batch_with_jubjub([...batchSlots], count, toRuntimePoint(device.pk), device.useCounter, toRuntimePoint(sigR), s, grindNonce);
+  };
+
+  it('append_inbox_batch refuses a count of none or more than four, and an unused slot that is not zero, even when signed', async () => {
+    const entries = [inboxEntry(1), inboxEntry(2)];
+    await assert.rejects(signedRaw(slots(entries), 0n), /a batch appends 1 to 4 entries/);
+    await assert.rejects(signedRaw(slots(entries), 5n), /a batch appends 1 to 4 entries/);
+    const dirty = slots(entries);
+    dirty[3] = inboxEntry(9);
+    await assert.rejects(signedRaw(dirty, 2n), /an unused batch entry is not zero/);
+    assert.equal((await account.state()).inbox_count, 0n);
+  });
+
+  it('append_inbox_batch refuses entries other than those signed', async () => {
+    const signed = [inboxEntry(1), inboxEntry(2)];
+    await assert.rejects(
+      account.asDevice(account.bootDevice, { circuit: 'append_inbox_batch', entries: signed }, (auth) =>
+        account.circuits.append_inbox_batch_with_jubjub(slots([inboxEntry(1), inboxEntry(3)]), 2n, ...auth),
+      ),
+      /invalid signature|exceeds maximum value/,
+    );
+    assert.equal((await account.state()).inbox_count, 0n);
   });
 });

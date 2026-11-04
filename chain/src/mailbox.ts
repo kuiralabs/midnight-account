@@ -4,7 +4,7 @@
 // against the grant record, and rebuilds its scope. The off-chain fallback
 // carries the same sealed message and is read the same way.
 
-import { type Bytes32, type GrantScope, type SealedResponse, openMailbox, verifyMailboxMessage } from '@kuiralabs/midnight-account';
+import { type Bytes32, type GrantScope, INBOX_BATCH_SIZE, type SealedResponse, openMailbox, verifyMailboxMessage } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
 
 // The owner's sealed response to a grant, as it travels off chain (a link or
@@ -12,11 +12,26 @@ import type { Ledger } from '../managed/Account/contract/index.js';
 // it was issued at.
 export type IssuedResponse = SealedResponse & { readonly slot: number };
 
-// Appends a sealed message to the account's inbox, one gated `append_inbox`
-// (the owner session's call) per part, in order.
-export const appendToMailbox = async (appendInbox: (entry: Uint8Array) => Promise<unknown>, parts: readonly Uint8Array[]): Promise<void> => {
-  for (const part of parts) await appendInbox(part);
+// The owner session's two ways to append to the inbox.
+export type InboxAppends = {
+  readonly appendInbox: (entry: Uint8Array) => Promise<unknown>;
+  readonly appendInboxBatch: (entries: readonly Uint8Array[]) => Promise<unknown>;
 };
+
+// Appends entries to the account's inbox in order, as few transactions as the
+// contract allows: INBOX_BATCH_SIZE at a time under one signature, and a lone
+// entry with `append_inbox`, whose circuit is smaller. Several messages'
+// parts may go together; a message's parts stay in order either way.
+export const appendEntries = async (calls: InboxAppends, entries: readonly Uint8Array[]): Promise<void> => {
+  for (let at = 0; at < entries.length; at += INBOX_BATCH_SIZE) {
+    const batch = entries.slice(at, at + INBOX_BATCH_SIZE);
+    if (batch.length === 1 && batch[0] !== undefined) await calls.appendInbox(batch[0]);
+    else await calls.appendInboxBatch(batch);
+  }
+};
+
+// How many transactions `appendEntries` takes for `count` entries.
+export const appendTransactions = (count: number): number => Math.ceil(count / INBOX_BATCH_SIZE);
 
 export type MailboxGrant = { readonly scope: GrantScope; readonly encSecret: Bytes32 };
 

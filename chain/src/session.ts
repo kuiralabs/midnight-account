@@ -23,7 +23,7 @@ import { type DiscoveredCoin, coinStore, contractCoinCommitment, readAccountZswa
 import type { Connection } from './connect.ts';
 import { type OwnerDevice, deviceKeyOf, isLiveDevice, recoverUseCounter } from './device.ts';
 import { ownerCalls } from './ownerCalls.ts';
-import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
+import { type IssuedResponse, appendEntries, inboxEntries } from './mailbox.ts';
 import type { ChangeJson, OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { PRIVATE_STATE_ID } from './providers.ts';
 
@@ -188,9 +188,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   // The current secret sealed to every other owner device, then the debt cleared.
   const resealToDevices = async (): Promise<void> => {
     const encSecret = fromHex(owner.encryptionSecret, 32);
-    for (const readKey of await otherDeviceReadKeys()) {
-      await appendToMailbox(calls.appendInbox, sealOwnerSecret(readKey, self, encSecret));
-    }
+    await appendEntries(calls, (await otherDeviceReadKeys()).flatMap((readKey) => sealOwnerSecret(readKey, self, encSecret)));
     owner = { ...owner, deviceResealPending: false };
     writeOwner(owner);
   };
@@ -237,25 +235,46 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   const reencryptHoldings = async (): Promise<number> => {
     const stale = (await refreshCoins()).filter((coin) => !coin.isSpent && coin.keyIndex !== 0);
     const encKey = (await readLedger()).enc_key;
-    for (const coin of stale) {
-      await calls.appendInbox(sealInboxEntry(encKey, coin));
-    }
+    await appendEntries(calls, stale.map((coin) => sealInboxEntry(encKey, coin)));
     return stale.length;
   };
 
-  // MIP-0012 section 6.7: `rotate_enc_key`, then the re-encryption, then
-  // the new secret sealed to every other owner device. The re-seal is owed
-  // before the rotation is submitted, so an interruption never leaves a
-  // device without it.
-  const rotateEncKey = async (): Promise<number> => {
+  // MIP-0012 section 6.7's `rotate_enc_key` alone. The re-seal to the other
+  // devices is owed before the rotation is submitted, so an interruption never
+  // leaves a device without it; the re-encryption is found again from chain.
+  const rotateOnly = async (): Promise<void> => {
     const next = x25519KeyPair();
     owner = { ...owner, pendingEncryptionSecrets: [...(owner.pendingEncryptionSecrets ?? []), hexOf(next.secret)], deviceResealPending: true };
     writeOwner(owner);
     await calls.rotateEncKey(next.public);
     await syncEncryptionSecret();
-    const reencrypted = await reencryptHoldings();
-    await resealToDevices();
-    return reencrypted;
+  };
+
+  // What a rotation owes the inbox: every held coin no entry under the
+  // current key describes, re-encrypted, and the new secret sealed to every
+  // other owner device; `settle` clears the devices' debt once the entries
+  // have landed. The caller appends them, with others, in as few
+  // transactions as the batch allows.
+  const owedAfterRotation = async (): Promise<{ readonly entries: readonly Uint8Array[]; readonly reencrypted: number; readonly settle: () => void }> => {
+    const stale = (await refreshCoins()).filter((coin) => !coin.isSpent && coin.keyIndex !== 0);
+    const encKey = (await readLedger()).enc_key;
+    const encSecret = fromHex(owner.encryptionSecret, 32);
+    const entries = [...stale.map((coin) => sealInboxEntry(encKey, coin)), ...(await otherDeviceReadKeys()).flatMap((readKey) => sealOwnerSecret(readKey, self, encSecret))];
+    const settle = (): void => {
+      owner = { ...owner, deviceResealPending: false };
+      writeOwner(owner);
+    };
+    return { entries, reencrypted: stale.length, settle };
+  };
+
+  // The rotation and all it owes: the re-encryption, then the new secret
+  // sealed to every other owner device.
+  const rotateEncKey = async (): Promise<number> => {
+    await rotateOnly();
+    const owed = await owedAfterRotation();
+    await appendEntries(calls, owed.entries);
+    owed.settle();
+    return owed.reencrypted;
   };
 
   // A change a crashed run left without its inbox entry.
@@ -275,6 +294,8 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
     refreshCoins,
     reencryptHoldings,
     rotateEncKey,
+    rotateOnly,
+    owedAfterRotation,
     listDeviceReadKey,
     dropDeviceReadKey,
     otherDeviceReadKeys,

@@ -2,6 +2,8 @@
 // not. The SDK prints nothing: each event is a value, and its wording is
 // the application's, or describeProgress's for one that wants the SDK's.
 
+import { appendTransactions } from './mailbox.ts';
+
 // The on-chain steps whose duration is reported, each named for its circuit;
 // why a step ran (a retry, the rotation a revocation owes) is its reason.
 export type Step =
@@ -50,20 +52,26 @@ const STEP_NAMES: Readonly<Record<Step, string>> = {
   'issue-grant': 'issue_grant',
   'revoke-grant': 'revoke_grant',
   'revoke-all-grants': 'revoke_all_grants',
-  'rotate-enc-key': 'rotate_enc_key and re-encryption',
-  'append-inbox': 'grant mailbox: append_inbox',
+  'rotate-enc-key': 'rotate_enc_key',
+  'append-inbox': 'inbox: append',
   'add-device': 'add_device',
-  'welcome-device': 'owner-device mailbox: the account sealed to the new device',
+  'welcome-device': 'owner-device mailbox: the account sealed to the new device,',
   'remove-device': 'remove_device',
 };
 
 const seconds = (value: number): string => `${value.toFixed(1)} s`;
 
+// Inbox entries and the transactions they took (src/mailbox.ts batches them).
+const entriesIn = (parts: number): string => {
+  const transactions = appendTransactions(parts);
+  return `${parts} ${parts === 1 ? 'entry' : 'entries'} in ${transactions} ${transactions === 1 ? 'transaction' : 'transactions'}`;
+};
+
 // The SDK's own wording of an event, for an application that shows it as is.
 export const describeProgress = (event: ProgressEvent): string => {
   switch (event.kind) {
     case 'step': {
-      const name = `${event.reason === undefined ? '' : `${event.reason}: `}${STEP_NAMES[event.step]}${event.parts === undefined ? '' : ` x${event.parts}`}`;
+      const name = `${event.reason === undefined ? '' : `${event.reason}: `}${STEP_NAMES[event.step]}${event.parts === undefined ? '' : ` ${entriesIn(event.parts)}`}`;
       return `${name}: ${seconds(event.seconds)}`;
     }
     case 'resealed':
