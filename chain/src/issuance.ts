@@ -52,6 +52,8 @@ import type { Clock } from './context.ts';
 import { type IssuedResponse, appendToMailbox, inboxEntries } from './mailbox.ts';
 import type { OwnerRecord, OwnerStore, Roster, RosterEntry } from './ownerStore.ts';
 import { timedStep } from './progress.ts';
+import { ACCOUNT_BUILD_NAME, supportsCallerPin } from './build.ts';
+import { CallerPinUnsupportedError } from './errors.ts';
 import { accountReader, opensSpentCommit } from './reader.ts';
 import { type Session, attestationHex, openSessionOver } from './session.ts';
 
@@ -419,6 +421,9 @@ export const issueReadGrant = async (session: Session, request: GrantRequest, te
   const roster = openRoster(session);
 
   if (request.account !== session.address) throw new Error('the request names another account');
+  if (request.caller !== undefined && !supportsCallerPin()) {
+    throw new CallerPinUnsupportedError(`this build of the account (${ACCOUNT_BUILD_NAME}) pins no caller: the request names the calling contract ${hexOf(request.caller)}`);
+  }
   if (!terms.read) throw new Error('a read grant must carry read');
   const keyProblem = keyRefusal(request.granteeKey);
   if (keyProblem !== undefined) throw new Error(`invalid_request: ${keyProblem}`);

@@ -3,8 +3,9 @@
 // a range, which a fresh install may meet with a newer copy, and two copies
 // break every agent payment (an object of one fails the other's checks:
 // "expected instance of StateValue", seen on a local chain). So the SDK
-// declares the runtime itself, at exactly the version midnight-js-protocol
-// pins, and npm installs that one copy for all three.
+// asks the application for the runtime (a peer dependency), at exactly the
+// version midnight-js-protocol pins, in each library set it serves, and the
+// application installs that one copy for all three.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ import { describe, it } from 'node:test';
 const RUNTIME = '@midnightntwrk/onchain-runtime-v4';
 const PROTOCOL = '@midnight-ntwrk/midnight-js-protocol';
 
-type Manifest = { readonly dependencies?: Readonly<Record<string, string>> };
+type Manifest = { readonly dependencies?: Readonly<Record<string, string>>; readonly peerDependencies?: Readonly<Record<string, string>> };
 const readManifest = (path: string): Manifest => JSON.parse(readFileSync(path, 'utf8'));
 
 const sdk = readManifest(new URL('../package.json', import.meta.url).pathname);
@@ -36,9 +37,12 @@ const protocolManifestPath = (() => {
 const protocol = readManifest(protocolManifestPath);
 
 describe("Midnight's on-chain runtime", () => {
-  it('is declared by the SDK at exactly the version midnight-js-protocol pins', () => {
+  it('is asked of the application at exactly the version midnight-js-protocol pins, and at no other', () => {
     const pinned = protocol.dependencies?.[RUNTIME];
     assert.ok(pinned !== undefined && /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(pinned), `${PROTOCOL} pins ${RUNTIME} exactly`);
-    assert.equal(sdk.dependencies?.[RUNTIME], pinned);
+    const asked = (sdk.peerDependencies?.[RUNTIME] ?? '').split('||').map((version) => version.trim());
+    assert.ok(asked.includes(pinned), `the SDK asks for ${RUNTIME} ${pinned}`);
+    assert.ok(asked.every((version) => /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)), 'every version asked for is exact');
+    assert.equal(sdk.dependencies?.[RUNTIME], undefined, 'the SDK installs no copy of its own');
   });
 });

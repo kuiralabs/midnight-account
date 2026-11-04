@@ -3,13 +3,16 @@
 // layout: keys/<circuit>.prover and .verifier, zkir/<circuit>.bzkir), and
 // checked against the build's own manifest, which this module carries, so a
 // file of another build, or a changed one, is refused whatever served it.
+// The build is the one for the application's runtime (src/build.ts).
 // With a Cache Storage cache, a file fetched once is read from there after,
 // and checked again each time it is read. The Node counterpart, a directory
 // and a cache on disk, is artefacts.ts.
 
 import { hexOf, sha256 } from '@kuiralabs/midnight-account';
 import { type ProverKey, type VerifierKey, type ZKIR, ZKConfigProvider, createProverKey, createVerifierKey, createZKIR } from '@midnight-ntwrk/midnight-js-types';
-import manifestJson from '../managed/Account/compiler/contract-manifest.json' with { type: 'json' };
+import rcManifest from '../managed/Account/compiler/contract-manifest.json' with { type: 'json' };
+import stagenetManifest from '../managed/AccountStagenet/compiler/contract-manifest.json' with { type: 'json' };
+import { ACCOUNT_BUILD_NAME } from './build.ts';
 import type { KeySource } from './context.ts';
 import { ArtefactFetchError } from './errors.ts';
 
@@ -21,7 +24,8 @@ const ZKIR = '.bzkir';
 
 // compactc's manifest: per directory, each file's size and SHA-256.
 type ManifestFile = { readonly type: 'file'; readonly size: number; readonly hash: string };
-const MANIFEST: Readonly<Record<string, unknown>> = manifestJson;
+// The manifest of the build this process runs (src/build.ts).
+const MANIFEST: Readonly<Record<string, unknown>> = ACCOUNT_BUILD_NAME === 'AccountStagenet' ? stagenetManifest : rcManifest;
 const RUNTIME_VERSION = MANIFEST['runtime-version'];
 const CIRCUIT_NAME = /^[A-Za-z0-9_]+$/;
 

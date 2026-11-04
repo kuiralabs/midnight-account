@@ -142,3 +142,10 @@ export const classifying = async <T>(run: () => Promise<T>): Promise<T> => {
 export class ArtefactFetchError extends Error {
   override readonly name = 'ArtefactFetchError';
 }
+
+// A grant that pins a calling contract, asked of a build with no caller pin
+// (the stagenet build, src/build.ts): refused before any transaction.
+export class CallerPinUnsupportedError extends Error {
+  override readonly name = 'CallerPinUnsupportedError';
+  readonly code = 'CALLER_PIN_UNSUPPORTED';
+}

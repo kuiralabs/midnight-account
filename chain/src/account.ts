@@ -5,15 +5,18 @@
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import { hexOf } from '@kuiralabs/midnight-account';
 import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
-import { Contract, type Ledger } from '../managed/Account/contract/index.js';
+import type { Contract as BuiltContract, Ledger } from '../managed/Account/contract/index.js';
+import { ACCOUNT_BUILD, compiledContract } from './build.ts';
 
-// This package's compiled contract, in compactc's output layout. In the repo
-// it is the whole build, proving keys and ZKIR included; built for a client,
-// it holds only the contract and its manifest, and the client brings the keys
-// (the context's artefact source, src/context.ts, and the cache of
-// src/artefacts.ts). Its path, on the file system this module was loaded
-// from; a page loads it over HTTP, and reads no file from there.
-export const ACCOUNT_BUILD = decodeURIComponent(new URL('../managed/Account', import.meta.url).pathname);
+// This package's compiled contract, in compactc's output layout: the build for
+// the runtime the application installed (src/build.ts). In the repo it is the
+// whole build, proving keys and ZKIR included; built for a client, it holds
+// only the contract and its manifest, and the client brings the keys.
+export { ACCOUNT_BUILD };
+
+// The compiled Contract class of that build.
+const Contract: typeof BuiltContract = compiledContract.Contract;
+type Contract<PS> = BuiltContract<PS>;
 
 export type StoredCoin = { readonly nonce: Uint8Array; readonly color: Uint8Array; readonly value: bigint; readonly mt_index: bigint };
 

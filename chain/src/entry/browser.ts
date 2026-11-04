@@ -34,8 +34,9 @@ export { type LocalOwnerDevice, type OwnerDevice, DeviceNotOnAccountError, Jubju
 export { type ChangeJson, type OwnerRecord, type OwnerStore, type Roster, type RosterEntry, type RosterStatus, EMPTY_ROSTER } from '../ownerStore.ts';
 export { type ConnectorFeeApi, feeWalletOver } from '../feeWallet.ts';
 export { type AccountReader, type GrantStanding, type SlotStanding, accountReader, findGrant, grantStanding, opensSpentCommit } from '../reader.ts';
-export { type AccountAssertion, ACCOUNT_ASSERTIONS, AccountRefusalError, ArtefactFetchError, NodeRefusalError, accountRefusalOf, nodeRefusalOf } from '../errors.ts';
+export { type AccountAssertion, ACCOUNT_ASSERTIONS, AccountRefusalError, ArtefactFetchError, CallerPinUnsupportedError, NodeRefusalError, accountRefusalOf, nodeRefusalOf } from '../errors.ts';
 export { type AccountCircuitId, ACCOUNT_CIRCUITS, NIGHT } from '../account.ts';
+export { type AccountBuildName, ACCOUNT_BUILD_NAME, supportsCallerPin } from '../build.ts';
 // The grant request an agent sends, the owner's response, and a device's
 // code (the library's forms).
 export { type DeviceCode, type GrantRequest, deviceCodeOf, grantRequestFromLink, identityCodeOf, joinCodeOf, parseDeviceCode, sealedResponseLink } from '@kuiralabs/midnight-account';

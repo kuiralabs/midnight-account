@@ -4,7 +4,8 @@
 // the connector does both with transactions as hex, and names the wallet's
 // shielded keys, so the change of a balanced call comes back to it.
 
-import { type MidnightProvider, Transaction, type WalletProvider, createMidnightProvider, createWalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import { type MidnightProvider, Transaction, type WalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import { midnightProviderOf, walletProviderOf } from './midnightJs.ts';
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import type { FeeWallet } from './providers.ts';
 
@@ -20,7 +21,7 @@ const bytesOfHex = (hex: string): Uint8Array => fromHex(hex.toLowerCase(), hex.l
 
 export const feeWalletOver = async (api: ConnectorFeeApi): Promise<FeeWallet> => {
   const { shieldedCoinPublicKey, shieldedEncryptionPublicKey } = await api.getShieldedAddresses();
-  const walletProvider: WalletProvider = createWalletProvider({
+  const walletProvider: WalletProvider = walletProviderOf({
     getCoinPublicKey: () => shieldedCoinPublicKey,
     getEncryptionPublicKey: () => shieldedEncryptionPublicKey,
     balanceTx: async (tx) => {
@@ -28,7 +29,7 @@ export const feeWalletOver = async (api: ConnectorFeeApi): Promise<FeeWallet> =>
       return Transaction.deserialize('signature', 'proof', 'binding', bytesOfHex(balanced));
     },
   });
-  const midnightProvider: MidnightProvider = createMidnightProvider(async (tx) => {
+  const midnightProvider: MidnightProvider = midnightProviderOf(async (tx) => {
     await api.submitTransaction(hexOf(tx.serialize()));
     const [identifier] = tx.identifiers();
     if (identifier === undefined) throw new Error('the submitted transaction has no identifier');

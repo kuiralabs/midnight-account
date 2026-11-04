@@ -4,7 +4,10 @@
 
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { type Bytes32, fromHex } from '@kuiralabs/midnight-account';
-import { type Ledger, ledger } from '../managed/Account/contract/index.js';
+import type { Ledger } from '../managed/Account/contract/index.js';
+import { compiledContract } from './build.ts';
+
+const { ledger } = compiledContract;
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import type { AccountContext } from './context.ts';
 import { type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';

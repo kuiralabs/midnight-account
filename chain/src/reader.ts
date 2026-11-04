@@ -5,7 +5,10 @@
 
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '@kuiralabs/midnight-account';
-import { type Ledger, ledger } from '../managed/Account/contract/index.js';
+import type { Ledger } from '../managed/Account/contract/index.js';
+import { compiledContract } from './build.ts';
+
+const { ledger } = compiledContract;
 import type { Network } from './context.ts';
 import { queryIndexer } from './indexer.ts';
 import { grantFromMessages } from './mailbox.ts';

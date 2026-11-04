@@ -31,7 +31,9 @@ import {
 } from '@midnight-ntwrk/midnight-js-protocol/ledger';
 import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-account';
-import { ledger } from '../managed/Account/contract/index.js';
+import { compiledContract } from './build.ts';
+
+const { ledger } = compiledContract;
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
 import { classifying } from './errors.ts';

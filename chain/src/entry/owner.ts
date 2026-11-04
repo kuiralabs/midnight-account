@@ -16,6 +16,7 @@ export {
   unlandedDeploy,
 } from '../deploy.ts';
 export { type ResponseCourier, type Session, type SessionOptions, openSessionOver, ownerRecordOf } from '../session.ts';
+export { supportsCallerPin } from '../build.ts';
 export { type OwnerView, readOwnerView } from '../ownerView.ts';
 export {
   type DeviceRemoval,

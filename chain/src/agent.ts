@@ -28,6 +28,7 @@ import {
 import { createUnprovenCallTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
 import { SucceedEntirely, type VersionedFinalizedTransaction } from '@midnight-ntwrk/midnight-js-types';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
+import { proveLedger9 } from './midnightJs.ts';
 import type { ShieldedAddress } from './addresses.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
@@ -287,7 +288,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
   const proveShieldedSpend = async (coin: DiscoveredCoin, merchant: ShieldedAddress, amount: bigint): Promise<ProvedSpend> => {
     await settleSpent();
     const unproven = await (await spendCall(coin, merchant, amount)).unproven();
-    const proven = await providers.proofProvider.proveTx({ version: 'v9', tx: unproven.private.unprovenTx });
+    const proven = await proveLedger9(providers.proofProvider, unproven.private.unprovenTx);
     return { tx: await providers.walletProvider.balanceTx(proven), amount };
   };
 
