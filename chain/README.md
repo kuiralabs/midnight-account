@@ -2,9 +2,9 @@
 
 The account contract on a local ledger-9 network. This package builds the same
 `../account/contract/Account.compact` as the library, with the same Compact
-0.35.0: midnight-js 5.0.0-rc.1 and the wallet SDK 2.0.0-rc.0 run on
-compact-runtime 0.20.0, which a 0.35.0 build targets, and the library's tests
-run the contract on that runtime too.
+0.36.0: midnight-js 5.0.0 and the wallet SDK 2.0.0 run on compact-runtime
+0.21.0, which a 0.36.0 build targets, and the library's tests run the
+contract on that runtime too.
 
 ## The stack
 
@@ -12,9 +12,9 @@ Every component is on ledger 9.1.0.0-rc.5:
 
 | Component | Version |
 |---|---|
-| Compact | 0.35.0 (runtime 0.20.0) |
-| midnight-js | 5.0.0-rc.1, with testkit-js 5.0.0-rc.1 |
-| Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.0-rc.0 |
+| Compact | 0.36.0 (runtime 0.21.0) |
+| midnight-js | 5.0.0, with testkit-js 5.0.0 (midnight-js-network-id 5.0.0-rc.5, its last release) |
+| Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.0 |
 | Node | `midnightntwrk/midnight-node:2.1.0-rc.2` |
 | Indexer | built from midnight-indexer main at `3e9f6374` |
 | Proof server | `midnightntwrk/proof-server:9.0.0-rc.8` |
@@ -62,7 +62,7 @@ The SDK knows the networks the account runs on (`KNOWN_NETWORKS`, from the `cont
 
 | Name | Build | Node | Indexer |
 |---|---|---|---|
-| `undeployed` | `Account` (the release candidates' set) | `http://127.0.0.1:9944` | `http://127.0.0.1:8088/api/v4/graphql` |
+| `undeployed` | `Account` (the ledger-9 finals) | `http://127.0.0.1:9944` | `http://127.0.0.1:8088/api/v4/graphql` |
 | `stagenet` | `AccountStagenet` (stagenet's set) | `https://rpc.stagenet.shielded.tools` | `https://indexer.stagenet.shielded.tools/api/v4/graphql` |
 
 ## Deploying

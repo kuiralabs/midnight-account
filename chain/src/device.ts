@@ -1,5 +1,5 @@
 // Owner device keys as their holder keeps them, signing device calls for the
-// chain build (compact-runtime 0.20.0): a JubJub key on the v1 arm (MIP-0013
+// chain build (compact-runtime 0.21.0): a JubJub key on the v1 arm (MIP-0013
 // section 4) or a secp256k1 key on the k1 arm, enrolled with the envelope it
 // signs in (MIP-0030 section 2). The
 // signatures and challenges are the runtime-free recipes of ../../account/src; only

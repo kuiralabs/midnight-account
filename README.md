@@ -18,7 +18,7 @@ those documents, never from Passport's code:
 
 ## Where it stands
 
-**The account contract** (`account/contract/Account.compact`, toolchain 0.35.0 with ZKIR v3, for the library's tests and the chain build alike) has all 30 circuits:
+**The account contract** (`account/contract/Account.compact`, toolchain 0.36.0, which generates ZKIR v3 only, for the library's tests and the chain build alike) has all 30 circuits:
 - the 18 account circuits on both device arms, JubJub and k1:
   - activation of a dormant account by its committed key
   - the two permissionless deposits
@@ -51,12 +51,12 @@ in the commit history.
 
 ## Running
 
-Node 22.18 or later, and the Compact toolchain 0.35.0 (`compact update 0.35.0`).
+Node 22.18 or later, and the Compact toolchain 0.36.0 (`compact update 0.36.0`).
 
 Dependencies, each pinned exactly:
 - `@noble/curves` 2.4.0, for ECDSA signing (the version the runtime itself
   uses): the library's one runtime dependency
-- `@midnight-ntwrk/compact-runtime` 0.20.0, the runtime 0.35.0 generates code
+- `@midnight-ntwrk/compact-runtime` 0.21.0, the runtime 0.36.0 generates code
   for, which the tests run the contract on directly (`account/test/account/runner.ts`):
   a development dependency
 

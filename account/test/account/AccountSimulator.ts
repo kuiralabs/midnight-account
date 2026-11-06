@@ -1,5 +1,5 @@
-// The compiled account (contract/Account.compact, toolchain 0.35.0) run in
-// process on compact-runtime 0.20.0 (runner.ts), with a client that
+// The compiled account (contract/Account.compact, toolchain 0.36.0) run in
+// process on compact-runtime 0.21.0 (runner.ts), with a client that
 // signs every device call from the TypeScript recipes in src/, never from the
 // contract's own pure circuits. A call that succeeds is therefore also
 // evidence that the two agree byte for byte.

@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import { MidnightBech32m, ShieldedAddress, ShieldedCoinPublicKey, ShieldedEncryptionPublicKey } from '@midnightntwrk/wallet-sdk/address-format';
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { parseShieldedAddress } from '../src/addresses.ts';
-import { ZswapSecretKeys } from '@midnight-ntwrk/midnight-js-protocol/ledger';
+import { ZswapSecretKeys } from '@midnightntwrk/ledger-v9';
 import { getShieldedSeed } from '@midnight-ntwrk/testkit-js';
 
 const NETWORK_ID = 'undeployed';

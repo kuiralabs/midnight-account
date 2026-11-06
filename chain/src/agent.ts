@@ -26,9 +26,8 @@ import {
   x25519PublicOf,
 } from '@kuiralabs/midnight-account';
 import { createUnprovenCallTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { SucceedEntirely, type VersionedFinalizedTransaction } from '@midnight-ntwrk/midnight-js-types';
+import { type FinalizedTx, SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
-import { proveLedger9 } from './midnightJs.ts';
 import type { ShieldedAddress } from './addresses.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';
 import { type UnprovenCall, payeeProviders, submitComposed, withClaim } from './compose.ts';
@@ -96,7 +95,7 @@ export const grantRequestFor = (identity: AgentIdentity, slot: number, payTo: By
 });
 
 // A spend proved and balanced, not yet submitted.
-export type ProvedSpend = { readonly tx: VersionedFinalizedTransaction; readonly amount: bigint };
+export type ProvedSpend = { readonly tx: FinalizedTx; readonly amount: bigint };
 
 export type AgentSession = Awaited<ReturnType<typeof openAgentSession>>;
 
@@ -203,7 +202,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
     const change = changeCoinOf(coin, amount);
     const changeEntry = change === undefined ? new Uint8Array(INBOX_ENTRY_BYTES) : sealInboxEntry(encPk, change);
     const held = { nonce: coin.nonce, color: coin.color, value: coin.value, mtIndex: coin.mtIndex };
-    await providers.privateStateProvider.set(PRIVATE_STATE_ID, { coins: { [hexOf(coin.color)]: { ...held, mt_index: coin.mtIndex } } });
+    await connection.privateStates.set(PRIVATE_STATE_ID, { coins: { [hexOf(coin.color)]: { ...held, mt_index: coin.mtIndex } } });
     const call: GrantCall = { operation, recipient, color: coin.color, amount, changeEntry, encPk, coin: held };
     return {
       change,
@@ -288,7 +287,7 @@ export const openAgentSession = async (connection: Connection, slot: number, ide
   const proveShieldedSpend = async (coin: DiscoveredCoin, merchant: ShieldedAddress, amount: bigint): Promise<ProvedSpend> => {
     await settleSpent();
     const unproven = await (await spendCall(coin, merchant, amount)).unproven();
-    const proven = await proveLedger9(providers.proofProvider, unproven.private.unprovenTx);
+    const proven = await providers.proofProvider.proveTx(unproven.private.unprovenTx);
     return { tx: await providers.walletProvider.balanceTx(proven), amount };
   };
 

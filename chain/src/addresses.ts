@@ -7,7 +7,7 @@
 // @scure/base 2.4.0, and which copy of @scure/base it gets depends on how an
 // application's dependencies are installed.
 
-import type { EncPublicKey } from '@midnight-ntwrk/midnight-js-protocol/ledger';
+import type { EncPublicKey } from '@midnightntwrk/ledger-v9';
 import { type Bytes32, hexOf } from '@kuiralabs/midnight-account';
 import { bech32m } from '@scure/base';
 

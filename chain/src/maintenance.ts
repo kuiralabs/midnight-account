@@ -3,12 +3,13 @@
 // retires that authority with the last of them.
 //
 // Built by hand on the ledger-v9 API rather than through midnight-js's
-// submitInsertVerifierKeyTx: compact-js 3.0.0-rc.3 (the version midnight-js
-// 5.0.0-rc.1 pins, and every 3.0.0 release so far) wraps every inserted key
-// at contract-operation version 'v3', which expects a `verifier-key[v6]`
-// header, while a ZKIR v3 build writes `verifier-key[v7]`, whose version is
-// 'v4'. The insert then fails before a transaction exists. The update below
-// is the same one compact-js builds, with the version the key carries.
+// submitInsertVerifierKeyTx: compact-js before 3.0.0 (2.5.5-rc.7, the
+// version stagenet's set pins, and 3.0.0-rc.3) wraps every inserted key at
+// contract-operation version 'v3', which expects a `verifier-key[v6]` header,
+// while a ZKIR v3 build writes `verifier-key[v7]`, whose version is 'v4'. The
+// insert then fails before a transaction exists. compact-js 3.0.0 binds 'v4'
+// on ledger 9. The update below is the same one compact-js builds, with the
+// version the key carries, so it holds under either.
 //
 // Keys are packed into as few updates as fit a byte budget. The grants draft
 // section 6.7 measured the per-update ceiling between 29,484 accepted and
@@ -27,10 +28,11 @@ import {
   Transaction,
   VerifierKeyInsert,
   signData,
-} from '@midnight-ntwrk/midnight-js-protocol/ledger';
+} from '@midnightntwrk/ledger-v9';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import type { AccountCircuitId } from './account.ts';
 import type { AccountContext } from './context.ts';
+import { contractStateAt, unprovenTxOf } from './midnightJs.ts';
 import { classifying } from './errors.ts';
 import type { AccountProviders } from './providers.ts';
 
@@ -50,9 +52,9 @@ export type InsertedBatch = {
 };
 
 const onChainState = async (providers: AccountProviders, address: string): Promise<ContractState> => {
-  const state = await providers.publicDataProvider.queryContractState(address);
+  const state = await contractStateAt(providers.publicDataProvider, address);
   if (state === null) throw new Error(`no contract at ${address}`);
-  return ContractState.deserialize(state.serialize());
+  return state;
 };
 
 // Greedy packing in roster order: each batch stays within the budget.
@@ -85,7 +87,7 @@ const submitUpdate = async (
   const update = new MaintenanceUpdate(address, updatesAt(counter), counter);
   const signed = update.addSignature(AUTHORITY_SIGNATURE_INDEX, signData(signingKey, update.dataToSign));
   const unprovenTx = Transaction.fromParts(network.networkId, undefined, undefined, Intent.new(new Date(clock().getTime() + TTL_MS)).addMaintenanceUpdate(signed));
-  const finalized = await classifying(() => submitTx(providers, { unprovenTx }));
+  const finalized = await classifying(() => submitTx(providers, { unprovenTx: unprovenTxOf(unprovenTx) }));
   if (finalized.status !== SucceedEntirely) throw new Error(`the maintenance update did not succeed entirely: ${finalized.status}`);
 };
 

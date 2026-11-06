@@ -1,7 +1,7 @@
 // The networks an application chooses from: each names the build that runs
 // it, a network is refused under a build that does not run it, and with none
 // named the one the install's build runs is chosen. Under this repository's
-// install (the release candidates) that is the local ledger-9 network.
+// install (the ledger-9 finals) that is the local ledger-9 network.
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';

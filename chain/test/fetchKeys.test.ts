@@ -46,7 +46,7 @@ describe('the proving keys over HTTP', () => {
     assert.ok((await keys.getVerifierKey(CIRCUIT)).length > 0);
     assert.ok((await keys.getZKIR(CIRCUIT)).length > 0);
     assert.deepEqual(asked, [`${FROM}keys/${CIRCUIT}.prover`, `${FROM}keys/${CIRCUIT}.verifier`, `${FROM}zkir/${CIRCUIT}.bzkir`]);
-    assert.equal(await keys.getArtifactRuntimeVersion(), '0.20.0');
+    assert.equal(await keys.getArtifactRuntimeVersion(), '0.21.0');
   });
 
   it('refuse a file that is not the one the manifest certifies', async () => {

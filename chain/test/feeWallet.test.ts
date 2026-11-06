@@ -9,21 +9,18 @@ import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { after, describe, it } from 'node:test';
 import { hexOf, k1PublicKey, k1SecretKey, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
+import { sampleSigningKey } from '@midnight-ntwrk/compact-runtime';
 import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
-import { type MidnightWalletProvider, initializeMidnightProviders } from '@midnight-ntwrk/testkit-js';
-import { ACCOUNT_BUILD, EMPTY_PRIVATE_STATE } from '../src/account.ts';
+import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
+import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { AccountOnRecordError, deployAccount } from '../src/deploy.ts';
 import { JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../src/device.ts';
 import { freshGrantee, granteeFromSecret } from '../src/grantee.ts';
-import { networkOf } from '../src/context.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { openSessionOver } from '../src/session.ts';
-import { TEST_ENDPOINTS, TEST_STORE_PASSWORD, testContext } from './support.ts';
-
-// The test network as testkit-js's providers take it (its EnvironmentConfiguration).
-const TESTKIT_NETWORK = { ...networkOf(TEST_ENDPOINTS), walletNetworkId: TEST_ENDPOINTS.networkId, faucet: undefined };
+import { TEST_STORE_PASSWORD, testContext } from './support.ts';
+import { privateStatesOf } from '../src/midnightJs.ts';
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
@@ -64,38 +61,40 @@ describe('providers over a wallet the caller brings', () => {
 
   it('keep a private-state store per wallet: one wallet never reads another\'s', async () => {
     const first = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
-    first.setContractAddress(ACCOUNT);
-    await first.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
-    assert.deepEqual(await first.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    await privateStatesOf(first, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await privateStatesOf(first, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
     const again = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
-    again.setContractAddress(ACCOUNT);
-    assert.deepEqual(await again.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await privateStatesOf(again, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
     const other = accountProviders(context, feeWallet('22'.repeat(32)), LOCATION).privateStateProvider;
-    other.setContractAddress(ACCOUNT);
-    assert.equal(await other.get(PRIVATE_STATE_ID), null);
+    assert.equal(await privateStatesOf(other, ACCOUNT).get(PRIVATE_STATE_ID), null);
   });
 });
 
 describe('a store written before accountProviders built its own providers', () => {
   // Until then testkit-js's initializeMidnightProviders built them, and every
-  // existing account's coin store and authority key were written through it.
+  // existing account's coin store and authority key were written through it:
+  // a level store named for the contract configuration's store, under
+  // midnight-js's default database in the working directory, scoped by the
+  // hex of the coin key's text and encrypted with testkit's password. The
+  // store is written here exactly so, since testkit-js 5.0.0 scopes its
+  // stores by the coin key itself.
   it('is read back: the private state and the maintenance authority\'s signing key', async () => {
     const wallet = feeWallet('33'.repeat(32));
     const location = { database, store: 'written-by-testkit', password: () => TESTKIT_STORE_PASSWORD };
-    const before = initializeMidnightProviders(wallet as unknown as MidnightWalletProvider, TESTKIT_NETWORK, {
+    const before = levelPrivateStateProvider<typeof PRIVATE_STATE_ID, typeof EMPTY_PRIVATE_STATE>({
       privateStateStoreName: location.store,
-      zkConfigPath: ACCOUNT_BUILD,
-    }).privateStateProvider;
+      signingKeyStoreName: `${location.store}-signing-keys`,
+      privateStoragePasswordProvider: () => TESTKIT_STORE_PASSWORD,
+      accountId: Buffer.from(wallet.getCoinPublicKey()).toString('hex'),
+    });
     const signingKey = sampleSigningKey();
-    before.setContractAddress(ACCOUNT);
-    await before.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    await privateStatesOf(before, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     await before.setSigningKey(ACCOUNT, signingKey);
 
     const now = accountProviders(context, wallet, location).privateStateProvider;
-    now.setContractAddress(ACCOUNT);
-    assert.deepEqual(await now.get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await privateStatesOf(now, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
     assert.deepEqual(await now.getSigningKey(ACCOUNT), signingKey);
   });
 });

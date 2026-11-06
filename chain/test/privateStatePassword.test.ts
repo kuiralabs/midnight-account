@@ -13,6 +13,7 @@ import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { changePrivateStatePassword } from '../src/nodeContext.ts';
 import type { FeeWallet, PrivateStateLocation } from '../src/providers.ts';
 import { TEST_STORE_PASSWORD, testContext } from './support.ts';
+import { privateStatesOf } from '../src/midnightJs.ts';
 
 const ACCOUNT = 'ab'.repeat(32);
 const NEW_PASSWORD = 'Kx7#vQ2-mN9!rT4_wZ8@pL3^';
@@ -29,15 +30,13 @@ const storeUnder = async (password: string): Promise<Omit<PrivateStateLocation, 
   made.push(directory);
   const location = { store: 'account', database: join(directory, 'db') };
   const providers = accountProviders(testContext(), wallet, { ...location, password: () => password });
-  providers.privateStateProvider.setContractAddress(ACCOUNT);
-  await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+  await privateStatesOf(providers.privateStateProvider, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
   return location;
 };
 
 const readUnder = async (location: Omit<PrivateStateLocation, 'password'>, password: string): Promise<unknown> => {
   const providers = accountProviders(testContext(), wallet, { ...location, password: () => password });
-  providers.privateStateProvider.setContractAddress(ACCOUNT);
-  return providers.privateStateProvider.get(PRIVATE_STATE_ID);
+  return privateStatesOf(providers.privateStateProvider, ACCOUNT).get(PRIVATE_STATE_ID);
 };
 
 describe("an account's private state, moved to another password", () => {

@@ -5,8 +5,8 @@
 // its own endpoints) and gives the endpoints to networkOf. The proof server
 // is the application's to name, since it runs where the application chooses.
 // One install runs one of Midnight's library sets, and so one build
-// (src/build.ts): stagenet's set runs stagenet, the release candidates' run
-// the local ledger-9 networks.
+// (src/build.ts): stagenet's set runs stagenet, the ledger-9 finals run the
+// local ledger-9 networks.
 
 import { type AccountBuildName, ACCOUNT_BUILD_NAME } from './build.ts';
 

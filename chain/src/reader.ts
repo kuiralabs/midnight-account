@@ -11,6 +11,7 @@ import { compiledContract } from './build.ts';
 const { ledger } = compiledContract;
 import type { Network } from './context.ts';
 import { queryIndexer } from './indexer.ts';
+import { contractStateAt } from './midnightJs.ts';
 import { grantFromMessages } from './mailbox.ts';
 
 export type AccountReader = {
@@ -27,7 +28,7 @@ export type AccountReader = {
 export const accountReader = (network: Network, address: string): AccountReader => {
   const provider = indexerPublicDataProvider({ queryURL: network.indexer, subscriptionURL: network.indexerWS });
   const contractState = async () => {
-    const state = await provider.queryContractState(address);
+    const state = await contractStateAt(provider, address);
     if (state === null) throw new Error(`no contract at ${address}`);
     return state;
   };

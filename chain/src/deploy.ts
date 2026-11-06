@@ -20,8 +20,8 @@
 // completed by the next, never orphaned.
 
 import { createUnprovenDeployTx, findDeployedContract, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { sampleSigningKey } from '@midnight-ntwrk/midnight-js-protocol/compact-runtime';
-import { ContractDeploy, ContractState, Intent, Transaction } from '@midnight-ntwrk/midnight-js-protocol/ledger';
+import { sampleSigningKey } from '@midnight-ntwrk/compact-runtime';
+import { ContractDeploy, ContractState, Intent, Transaction } from '@midnightntwrk/ledger-v9';
 import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
 import { type Arm, accountEncryptionKeyPair, bootCommitmentPreimage, hexOf, randomBytes, sha256 } from '@kuiralabs/midnight-account';
 import { ACCOUNT_CIRCUITS, type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
@@ -30,6 +30,7 @@ import { type AccountContext, systemClock } from './context.ts';
 import type { OwnerDevice } from './device.ts';
 import { classifying } from './errors.ts';
 import { insertMissingVerifierKeys } from './maintenance.ts';
+import { contractStateAt, privateStatesOf, unprovenTxOf } from './midnightJs.ts';
 import type { OwnerRecord, OwnerStore } from './ownerStore.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 import { openSessionOver } from './session.ts';
@@ -105,12 +106,11 @@ export const deployAccount = async (context: AccountContext, providers: AccountP
 
   const record: OwnerRecord = { contractAddress: address, bootSalt: hexOf(bootSalt), encryptionSecret: hexOf(encryption.secret) };
   store.writeOwner(record);
-  providers.privateStateProvider.setContractAddress(address);
-  await providers.privateStateProvider.set(PRIVATE_STATE_ID, constructed.private.initialPrivateState);
+  await privateStatesOf(providers.privateStateProvider, address).set(PRIVATE_STATE_ID, constructed.private.initialPrivateState);
   await providers.privateStateProvider.setSigningKey(address, constructed.private.signingKey);
 
   const startedAt = performance.now();
-  const deployed = await classifying(() => submitTx(providers, { unprovenTx }));
+  const deployed = await classifying(() => submitTx(providers, { unprovenTx: unprovenTxOf(unprovenTx) }));
   if (deployed.status !== SucceedEntirely) throw new Error(`the deploy did not succeed entirely: ${deployed.status}`);
   context.progress({ kind: 'deployed', address, circuits: circuits.length, seconds: (performance.now() - startedAt) / 1000, blockHeight: Number(deployed.blockHeight) });
 
@@ -127,7 +127,7 @@ export const completeDeploy = async (context: AccountContext, providers: Account
     context.progress({ kind: 'verifier-keys-inserted', keys: batch.circuits.length, bytes: batch.bytes, seconds: batch.seconds, isAuthorityRetired: batch.retiredAuthority });
   }
   await findDeployedContract(providers, { compiledContract: compiledAccount, contractAddress: address, privateStateId: PRIVATE_STATE_ID });
-  const state = await providers.publicDataProvider.queryContractState(address);
+  const state = await contractStateAt(providers.publicDataProvider, address);
   const authority = state?.maintenanceAuthority;
   if (authority === undefined || authority.committee.length !== 0) throw new Error('the maintenance authority was not retired');
   context.progress({ kind: 'deploy-complete', circuits: ACCOUNT_CIRCUITS.length, authorityCounter: authority.counter });
@@ -209,7 +209,8 @@ export const deployOwnerAccount = async (context: AccountContext, wallet: FeeWal
       if (unlanded.kind === 'may-still-land') throw new DeployInFlightError(recorded.contractAddress, unlanded.until);
       keptAt = store.setAsideOwner();
     } else {
-      providers.privateStateProvider.setContractAddress(recorded.contractAddress);
+      // On the beta line this points the provider at the account, where completeDeploy's calls read.
+      privateStatesOf(providers.privateStateProvider, recorded.contractAddress);
       await completeDeploy(context, providers, recorded.contractAddress);
       address = recorded.contractAddress;
       isResumed = true;

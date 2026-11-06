@@ -1,10 +1,10 @@
-// The account contract as midnight-js takes it: the 0.35.0 build of
+// The account contract as midnight-js takes it: the 0.36.0 build of
 // ../account/contract/Account.compact (npm run compile) and its `held_coin` witness
 // over the wallet-local coin store.
 
 import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import { hexOf } from '@kuiralabs/midnight-account';
-import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/midnight-js-protocol/compact-js';
+import { CompiledContract, type Contract as ContractTypes } from '@midnight-ntwrk/compact-js';
 import type { Contract as BuiltContract, Ledger } from '../managed/Account/contract/index.js';
 import { ACCOUNT_BUILD, compiledContract } from './build.ts';
 

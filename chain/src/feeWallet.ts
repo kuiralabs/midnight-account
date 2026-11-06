@@ -4,7 +4,8 @@
 // the connector does both with transactions as hex, and names the wallet's
 // shielded keys, so the change of a balanced call comes back to it.
 
-import { type MidnightProvider, Transaction, type WalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import { Transaction } from '@midnightntwrk/ledger-v9';
 import { midnightProviderOf, walletProviderOf } from './midnightJs.ts';
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import type { FeeWallet } from './providers.ts';

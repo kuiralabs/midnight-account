@@ -1,8 +1,8 @@
 // The compiled account this process runs: the build for the Compact runtime
 // the application installed. The SDK takes Midnight's libraries from the
 // application (its peer dependencies), so one package serves both library
-// sets in use: Midnight's release candidates (compact-runtime 0.20, compactc
-// 0.35, the local ledger-9 networks) and the set stagenet runs (compact-runtime
+// sets in use: Midnight's ledger-9 finals (compact-runtime 0.21, compactc
+// 0.36, the local ledger-9 networks) and the set stagenet runs (compact-runtime
 // 0.18, compactc 0.33). Each compiled contract checks the runtime it was built
 // for as it loads, so only the matching one is ever imported. The stagenet
 // build has no caller pin: its toolchain has no `kernel.caller()`
@@ -22,9 +22,9 @@ export const buildNameFor = (runtimeVersion: string): AccountBuildName => (runti
 
 export const ACCOUNT_BUILD_NAME: AccountBuildName = buildNameFor(versionString);
 
-// The stagenet build lacks two exports compactc 0.35 adds (circuitSignatures,
-// declaredInterfaces), which only compact-runtime 0.20 reads; it is loaded only
-// under 0.18, so it is typed as the release candidates' build.
+// The stagenet build lacks two exports compactc 0.35 added (circuitSignatures,
+// declaredInterfaces), which compact-runtime 0.18 does not read; it is loaded
+// only under 0.18, so it is typed as the Account build.
 export const compiledContract: CompiledAccount =
   ACCOUNT_BUILD_NAME === 'AccountStagenet'
     ? ((await import('../managed/AccountStagenet/contract/index.js')) as unknown as CompiledAccount)

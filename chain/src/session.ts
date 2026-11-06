@@ -198,7 +198,7 @@ export const openSessionOver = async <C extends Connection>(connection: C, store
   // MIP-0012 section 6.5: the inbox walk, into the store the witness reads.
   const refreshCoins = async (): Promise<readonly DiscoveredCoin[]> => {
     const coins = walkInbox(await readLedger(), ownerSecretsOf(owner), self, await readAccountZswap(connection.context.network, connection.address));
-    await providers.privateStateProvider.set(PRIVATE_STATE_ID, coinStore(coins));
+    await connection.privateStates.set(PRIVATE_STATE_ID, coinStore(coins));
     return coins;
   };
 

@@ -9,6 +9,7 @@ import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midni
 import type { AccountCircuitId, AccountPrivateState } from './account.ts';
 import { hexOf, utf8Bytes } from '@kuiralabs/midnight-account';
 import type { AccountContext } from './context.ts';
+import { midnightConfigOf, privateStatesOf } from './midnightJs.ts';
 
 export const PRIVATE_STATE_ID = 'account';
 
@@ -31,8 +32,8 @@ export type PrivateStateLocation = { readonly database: string; readonly store: 
 export type FeeWallet = WalletProvider & MidnightProvider;
 
 // The store is scoped to the wallet, by its coin public key, exactly as
-// testkit-js scopes it (the bytes of the key's hex text), so stores written
-// before this function existed are still found.
+// testkit-js scoped it before 5.0.0 (the bytes of the key's hex text), so
+// stores written before this function existed are still found.
 const storeAccountOf = (wallet: Pick<FeeWallet, 'getCoinPublicKey'>): string => hexOf(utf8Bytes(wallet.getCoinPublicKey()));
 
 // The account's private state at `location`, scoped to the wallet's coin key:
@@ -59,6 +60,7 @@ export const accountProviders = (context: AccountContext, wallet: FeeWallet, loc
     proofProvider: httpClientProofProvider(network.proofServer, zkConfigProvider),
     walletProvider: wallet,
     midnightProvider: wallet,
+    config: midnightConfigOf(network.networkId),
   };
 };
 
@@ -73,7 +75,8 @@ const OLD_PASSWORD_REFUSED = /Old password is incorrect/;
 
 // Moves the account's private state at `location`, under `location.password`,
 // to `newPassword`: the private states of the contract at `contractAddress`
-// and the signing keys beside them, each store in one batch, so each is under
+// (on the beta line, which rotates one contract's; 5.0.0 rotates every
+// contract's in the store) and the signing keys beside them, each store in one batch, so each is under
 // the old password or the new one, never part of each. A store already under
 // the new password is left as it is, so a move interrupted between the two
 // stores is finished by running it again. A store under neither is refused.
@@ -86,7 +89,7 @@ export const changePrivateStatePasswordWith = async (
   newPassword: () => string | Promise<string>,
 ): Promise<PrivateStatePasswordChange> => {
   const provider = privateStateAt(context, wallet, location);
-  provider.setContractAddress(contractAddress);
+  privateStatesOf(provider, contractAddress);
   const move = async (rotate: typeof provider.changePassword): Promise<number | undefined> => {
     try {
       return (await rotate(location.password, newPassword)).entriesMigrated;

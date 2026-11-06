@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
-  "version": "0.3.0-rc.4",
+  "version": "0.4.0-rc.0",
   "type": "module",
   "description": "The account contract's SDK on ledger 9, over midnight-js 5: a context and ports the application gives, a wallet-free reader, the owner's and the agent's sessions, composed contract payments, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",
@@ -58,7 +58,7 @@
     "dist"
   ],
   "scripts": {
-    "compile": "compact compile +0.35.0 --feature-zkir-v3 ../account/contract/Account.compact managed/Account",
+    "compile": "compact compile +0.36.0 ../account/contract/Account.compact managed/Account",
     "test": "node --test 'test/**/*.test.ts'",
     "pretypecheck": "npm --prefix ../account run build",
     "typecheck": "tsc -p .",
@@ -72,39 +72,39 @@
     "@scure/base": "2.0.0"
   },
   "devDependencies": {
-    "@midnight-ntwrk/compact-js": "3.0.0-rc.3",
-    "@midnight-ntwrk/compact-runtime": "0.20.0",
-    "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.1",
-    "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.1",
-    "@midnight-ntwrk/testkit-js": "5.0.0-rc.1",
-    "@midnightntwrk/ledger-v9": "1.0.0-rc.5",
-    "@midnightntwrk/onchain-runtime-v4": "4.0.0-rc.3",
-    "@midnightntwrk/wallet-sdk": "2.0.0-rc.0",
+    "@midnight-ntwrk/compact-js": "3.0.0",
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.0",
+    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0",
+    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0",
+    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.5",
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0",
+    "@midnight-ntwrk/midnight-js-types": "5.0.0",
+    "@midnight-ntwrk/testkit-js": "5.0.0",
+    "@midnightntwrk/ledger-v9": "1.0.0",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.0",
+    "@midnightntwrk/wallet-sdk": "2.0.0",
     "@types/node": "24.13.2",
     "typescript": "6.0.3"
   },
   "engines": {
     "node": ">=22.18",
-    "compactc": "0.35.0"
+    "compactc": "0.36.0"
   },
   "peerDependencies": {
-    "@midnight-ntwrk/compact-js": "3.0.0-rc.3 || 2.5.5-rc.7",
-    "@midnight-ntwrk/compact-runtime": "0.20.0 || 0.18.0-rc.1",
-    "@midnight-ntwrk/midnight-js-contracts": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-protocol": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnight-ntwrk/midnight-js-types": "5.0.0-rc.1 || 5.0.0-beta.6",
-    "@midnightntwrk/ledger-v9": "1.0.0-rc.5 || 1.0.0-rc.3",
-    "@midnightntwrk/onchain-runtime-v4": "4.0.0-rc.3"
+    "@midnight-ntwrk/compact-js": "3.0.0 || 2.5.5-rc.7",
+    "@midnight-ntwrk/compact-runtime": "0.21.0 || 0.18.0-rc.1",
+    "@midnight-ntwrk/midnight-js-contracts": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-http-client-proof-provider": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-indexer-public-data-provider": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-level-private-state-provider": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-network-id": "5.0.0-rc.5 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-node-zk-config-provider": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-protocol": "5.0.0 || 5.0.0-beta.6",
+    "@midnight-ntwrk/midnight-js-types": "5.0.0 || 5.0.0-beta.6",
+    "@midnightntwrk/ledger-v9": "1.0.0 || 1.0.0-rc.3",
+    "@midnightntwrk/onchain-runtime-v4": "4.0.0 || 4.0.0-rc.3"
   }
 }

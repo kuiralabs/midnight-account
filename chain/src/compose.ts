@@ -23,13 +23,8 @@
 // (`EffectsCheck(CommitmentsNeqClaimedShieldedReceives)`).
 
 import { createUnprovenCallTx, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
-import {
-  ContractCallPrototype,
-  ContractState,
-  type UnprovenTransaction,
-  communicationCommitmentRandomness,
-} from '@midnight-ntwrk/midnight-js-protocol/ledger';
-import { encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { ContractCallPrototype, communicationCommitmentRandomness } from '@midnightntwrk/ledger-v9';
+import { type UnprovenTx, encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-account';
 import { compiledContract } from './build.ts';
 
@@ -38,19 +33,20 @@ import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './a
 import { contractCoinCommitment } from './coins.ts';
 import { classifying } from './errors.ts';
 import type { AccountContext } from './context.ts';
+import { contractStateAt, privateStatesOf, unprovenTransactionOf, unprovenTxOf } from './midnightJs.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 
 const CLAIM_CIRCUIT = 'deposit_shielded';
 
-export type UnprovenCall = { readonly circuitId: AccountCircuitId; readonly unprovenTx: UnprovenTransaction };
+// A call as midnight-js built it, its transaction as midnight-js hands one over.
+export type UnprovenCall = { readonly circuitId: AccountCircuitId; readonly unprovenTx: UnprovenTx };
 
 // Providers for the payee's call, over the payer's wallet. The claim reads no
 // private state, so the payee's store (its own, never the payer's) starts, and
 // stays, empty.
 export const payeeProviders = async (context: AccountContext, wallet: FeeWallet, payee: string, location: PrivateStateLocation): Promise<AccountProviders> => {
   const providers = accountProviders(context, wallet, location);
-  providers.privateStateProvider.setContractAddress(payee);
-  await providers.privateStateProvider.set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+  await privateStatesOf(providers.privateStateProvider, payee).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
   return providers;
 };
 
@@ -58,7 +54,7 @@ export const payeeProviders = async (context: AccountContext, wallet: FeeWallet,
 // exactly the coin the payer's call creates, its InboxEntry sealed to the
 // payee's enc_key.
 export const withClaim = async (providers: AccountProviders, payee: string, coin: SealedCoin, send: UnprovenCall): Promise<UnprovenCall[]> => {
-  const state = await providers.publicDataProvider.queryContractState(payee);
+  const state = await contractStateAt(providers.publicDataProvider, payee);
   if (state === null) throw new Error(`no contract at ${payee}`);
   const entry = sealInboxEntry(ledger(state.data).enc_key, coin);
   const deposit = await createUnprovenCallTx(providers, {
@@ -73,7 +69,8 @@ export const withClaim = async (providers: AccountProviders, payee: string, coin
   const [claimGuaranteed, claimFallible] = claimCall.public.partitionedTranscript;
   if (claimGuaranteed === undefined || claimFallible !== undefined) throw new Error('the claim did not land wholly guaranteed');
 
-  const intents = send.unprovenTx.intents;
+  const sendTx = unprovenTransactionOf(send.unprovenTx);
+  const intents = sendTx.intents;
   const only = intents === undefined || intents.size !== 1 ? undefined : [...intents][0];
   if (only === undefined) throw new Error('the payer call is not one intent');
   const [segment, intent] = only;
@@ -83,11 +80,11 @@ export const withClaim = async (providers: AccountProviders, payee: string, coin
   const commitment = contractCoinCommitment(coin, fromHex(payee, 32));
   const isIn = (offer: { readonly outputs: readonly { readonly commitment: string }[] } | undefined): boolean =>
     offer?.outputs.some((output) => output.commitment === commitment) ?? false;
-  const isGuaranteedOutput = isIn(send.unprovenTx.guaranteedOffer);
-  const isSendFallible = isIn(send.unprovenTx.fallibleOffer?.get(segment));
+  const isGuaranteedOutput = isIn(sendTx.guaranteedOffer);
+  const isSendFallible = isIn(sendTx.fallibleOffer?.get(segment));
   if (isGuaranteedOutput === isSendFallible) throw new Error('the payer call does not create exactly one output for the payee');
 
-  const op = ContractState.deserialize(state.serialize()).operation(CLAIM_CIRCUIT);
+  const op = state.operation(CLAIM_CIRCUIT);
   if (op?.verifierKey === undefined) throw new Error(`the payee has no verifier key for ${CLAIM_CIRCUIT}`);
   const claim = new ContractCallPrototype(
     claimCall.contractAddress,
@@ -101,8 +98,9 @@ export const withClaim = async (providers: AccountProviders, payee: string, coin
     communicationCommitmentRandomness(),
     encodeContractKeyLocation({ contractAddress: payee, circuitId: CLAIM_CIRCUIT, verifierKeyHash: hashVerifierKey(op.verifierKey) }),
   );
-  send.unprovenTx.intents = new Map([[segment, intent.addCall(claim)]]);
-  return [send, { circuitId: CLAIM_CIRCUIT, unprovenTx: send.unprovenTx }];
+  sendTx.intents = new Map([[segment, intent.addCall(claim)]]);
+  const composed = unprovenTxOf(sendTx);
+  return [{ ...send, unprovenTx: composed }, { circuitId: CLAIM_CIRCUIT, unprovenTx: composed }];
 };
 
 // Proves, balances and submits the composed transaction.

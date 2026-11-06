@@ -1,5 +1,5 @@
 // Copies each compiled build's JavaScript and compactc's manifest beside the
-// built package (dist/managed/Account for the release candidates' runtime,
+// built package (dist/managed/Account for the finals' runtime, 0.21,
 // dist/managed/AccountStagenet for stagenet's), where the built src/ imports
 // them from, without the proving keys and ZKIR, which clients fetch.
 

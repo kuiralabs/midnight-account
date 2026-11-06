@@ -10,6 +10,7 @@ import { compiledContract } from './build.ts';
 const { ledger } = compiledContract;
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import type { AccountContext } from './context.ts';
+import { contractStateAt, privateStatesOf } from './midnightJs.ts';
 import { type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 
 export type Connection = Awaited<ReturnType<typeof connectOver>>;
@@ -18,7 +19,7 @@ export type Connection = Awaited<ReturnType<typeof connectOver>>;
 // calls need only that it balances and submits (FeeWallet).
 export const connectOver = async (context: AccountContext, address: string, wallet: FeeWallet, location: PrivateStateLocation, close: () => Promise<void>) => {
   const providers = accountProviders(context, wallet, location);
-  providers.privateStateProvider.setContractAddress(address);
+  const privateStates = privateStatesOf(providers.privateStateProvider, address);
   // The coin store is rebuilt from chain by every walk, so each session starts
   // it empty rather than trusting what an earlier one left.
   const account = await findDeployedContract(providers, {
@@ -29,9 +30,9 @@ export const connectOver = async (context: AccountContext, address: string, wall
   });
   const self: Bytes32 = fromHex(address, 32);
   const readLedger = async (): Promise<Ledger> => {
-    const state = await providers.publicDataProvider.queryContractState(address);
+    const state = await contractStateAt(providers.publicDataProvider, address);
     if (state === null) throw new Error(`no contract at ${address}`);
     return ledger(state.data);
   };
-  return { context, address, wallet, providers, account, self, readLedger, close };
+  return { context, address, wallet, providers, privateStates, account, self, readLedger, close };
 };
