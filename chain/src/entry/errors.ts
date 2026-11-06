@@ -5,3 +5,4 @@ export { NetworkConflictError } from '../context.ts';
 export { AccountOnRecordError, DeployInFlightError, UnknownRecordAgeError } from '../deploy.ts';
 export { DeviceAlreadyKeptError } from '../directoryStore.ts';
 export { RunningSpendMismatchError } from '../agent.ts';
+export { NetworkBuildMismatchError, UnknownNetworkError } from '../networks.ts';

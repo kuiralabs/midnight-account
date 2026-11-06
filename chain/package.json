@@ -1,6 +1,6 @@
 {
   "name": "@kuiralabs/midnight-account-chain",
-  "version": "0.3.0-rc.3",
+  "version": "0.3.0-rc.4",
   "type": "module",
   "description": "The account contract's SDK on ledger 9, over midnight-js 5: a context and ports the application gives, a wallet-free reader, the owner's and the agent's sessions, composed contract payments, the grant mailbox and verifier-key maintenance.",
   "license": "Apache-2.0",

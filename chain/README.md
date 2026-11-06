@@ -56,6 +56,15 @@ npm run compile                    # 30 circuits, about 4 GB of proving keys
 
 The account's life on that network (deploys, grants, payments, the runs quoted below) is driven by the SDK's applications: midnight-bench's scripts and owner command line ([kuiralabs/midnight-bench](https://github.com/kuiralabs/midnight-bench)), `mn grant` and midnight-mandate.
 
+## Networks
+
+The SDK knows the networks the account runs on (`KNOWN_NETWORKS`, from the `context` and `browser` entry points). Each names its id, its name in midnight-wallet-connector, the build that runs it, and its node and indexer. An application picks one with `knownNetwork(name)`, or with no name the one its install's build runs, and gives the endpoints with its own proof server to `networkOf`. A network the build does not run is refused (`NetworkBuildMismatchError`), as is a name the list does not hold (`UnknownNetworkError`). Nothing in the SDK reads the list itself.
+
+| Name | Build | Node | Indexer |
+|---|---|---|---|
+| `undeployed` | `Account` (the release candidates' set) | `http://127.0.0.1:9944` | `http://127.0.0.1:8088/api/v4/graphql` |
+| `stagenet` | `AccountStagenet` (stagenet's set) | `https://rpc.stagenet.shielded.tools` | `https://indexer.stagenet.shielded.tools/api/v4/graphql` |
+
 ## Deploying
 
 The whole roster's verifier keys come to 73,806 bytes. A single deploy is

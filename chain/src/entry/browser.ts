@@ -8,6 +8,7 @@
 // the artefact cache are Node's, in the other entry points.
 
 export { type AccountContext, type Clock, type CoreContextOptions, type DatabaseCheck, type KeySource, type Network, type NetworkEndpoints, NetworkConflictError, contextOf, namedDatabase, networkOf, systemClock } from '../context.ts';
+export { type KnownNetwork, type KnownNetworkName, KNOWN_NETWORKS, NetworkBuildMismatchError, UnknownNetworkError, knownNetwork } from '../networks.ts';
 export { type ProgressEvent, type ProgressListener, type Step, describeProgress } from '../progress.ts';
 export { type FetchedKeysOptions, type KeyCache, fetchedKeys } from '../fetchKeys.ts';
 export { type Connection, connectOver } from '../connect.ts';

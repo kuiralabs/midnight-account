@@ -2,7 +2,8 @@
 // the SDK takes: the network, where the proving keys come from, how a
 // private-state database is named, the clock and the progress listener.
 // Nothing in the SDK has a default endpoint, path or network; an application
-// names them all here. This module runs anywhere; the context a Node
+// names them all here, choosing from the known networks (networks.ts) or
+// naming its own. This module runs anywhere; the context a Node
 // application builds from a directory or the SDK's cache is nodeContext.ts's.
 
 import { getNetworkId, setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
