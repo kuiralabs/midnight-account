@@ -5,9 +5,7 @@
 import { findDeployedContract } from '@midnight-ntwrk/midnight-js-contracts';
 import { type Bytes32, fromHex } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
-import { compiledContract } from './build.ts';
-
-const { ledger } = compiledContract;
+import { accountLedgerOf } from './build.ts';
 import { EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import type { AccountContext } from './context.ts';
 import { contractStateAt, privateStatesOf } from './midnightJs.ts';
@@ -32,7 +30,7 @@ export const connectOver = async (context: AccountContext, address: string, wall
   const readLedger = async (): Promise<Ledger> => {
     const state = await contractStateAt(providers.publicDataProvider, address);
     if (state === null) throw new Error(`no contract at ${address}`);
-    return ledger(state.data);
+    return accountLedgerOf(state);
   };
   return { context, address, wallet, providers, privateStates, account, self, readLedger, close };
 };

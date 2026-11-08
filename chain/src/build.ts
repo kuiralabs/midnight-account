@@ -8,7 +8,8 @@
 // build has no caller pin: its toolchain has no `kernel.caller()`
 // (../account/scripts/stagenetContract.ts).
 
-import { versionString } from '@midnight-ntwrk/compact-runtime';
+import { ContractState as RuntimeContractState, versionString } from '@midnight-ntwrk/compact-runtime';
+import type { Ledger } from '../managed/Account/contract/index.js';
 
 // The type of either build: the stagenet build is generated from the same
 // source, with the same ledger and circuits.
@@ -38,3 +39,9 @@ export const supportsCallerPin = (): boolean => ACCOUNT_BUILD_NAME === 'Account'
 // The build's directory, on the file system this module was loaded from; a
 // page loads it over HTTP, and reads no file from there.
 export const ACCOUNT_BUILD = decodeURIComponent(new URL(`../managed/${ACCOUNT_BUILD_NAME}`, import.meta.url).pathname);
+
+// The account's ledger fields in a contract state the ledger decoded
+// (ledger-v9's ContractState, as contractStateAt gives). compact-runtime has
+// its own copy of the ledger's state classes, and the compiled contract reads
+// only those, so the state is decoded again by compact-runtime first.
+export const accountLedgerOf = (state: { serialize(): Uint8Array }): Ledger => compiledContract.ledger(RuntimeContractState.deserialize(state.serialize()).data);

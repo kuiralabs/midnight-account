@@ -6,9 +6,7 @@
 import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
 import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
-import { compiledContract } from './build.ts';
-
-const { ledger } = compiledContract;
+import { accountLedgerOf } from './build.ts';
 import type { Network } from './context.ts';
 import { queryIndexer } from './indexer.ts';
 import { contractStateAt } from './midnightJs.ts';
@@ -35,7 +33,7 @@ export const accountReader = (network: Network, address: string): AccountReader 
   return {
     address,
     self: fromHex(address, 32),
-    readLedger: async (): Promise<Ledger> => ledger((await contractState()).data),
+    readLedger: async (): Promise<Ledger> => accountLedgerOf(await contractState()),
     readVerifierKey: async (circuit: string): Promise<Uint8Array | undefined> => (await contractState()).operation(circuit)?.verifierKey,
     readBlockTime: async (): Promise<Date> => {
       // The indexer reports block timestamps in milliseconds.

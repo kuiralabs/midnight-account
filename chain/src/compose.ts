@@ -26,9 +26,7 @@ import { createUnprovenCallTx, submitTx } from '@midnight-ntwrk/midnight-js-cont
 import { ContractCallPrototype, communicationCommitmentRandomness } from '@midnightntwrk/ledger-v9';
 import { type UnprovenTx, encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
 import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-account';
-import { compiledContract } from './build.ts';
-
-const { ledger } = compiledContract;
+import { accountLedgerOf } from './build.ts';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
 import { classifying } from './errors.ts';
@@ -56,7 +54,7 @@ export const payeeProviders = async (context: AccountContext, wallet: FeeWallet,
 export const withClaim = async (providers: AccountProviders, payee: string, coin: SealedCoin, send: UnprovenCall): Promise<UnprovenCall[]> => {
   const state = await contractStateAt(providers.publicDataProvider, payee);
   if (state === null) throw new Error(`no contract at ${payee}`);
-  const entry = sealInboxEntry(ledger(state.data).enc_key, coin);
+  const entry = sealInboxEntry(accountLedgerOf(state).enc_key, coin);
   const deposit = await createUnprovenCallTx(providers, {
     compiledContract: compiledAccount,
     contractAddress: payee,
