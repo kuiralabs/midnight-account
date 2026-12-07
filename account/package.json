@@ -2,8 +2,17 @@
   "name": "@kuiralabs/midnight-account",
   "version": "0.2.0-rc.1",
   "type": "module",
-  "description": "A client library for Midnight's account contract (MIP-0012 custody, MIP-0013 device authorisation, Passport's signature-schemes and scoped-grants drafts): the byte recipes, signers, InboxEntry, GrantViewSeal, the grant mailbox, and grant requests, written from the specification text.",
+  "description": "A client library for Midnight's account contract (MIP-0012 custody, MIP-0013 device authorisation, MIP-0030 ECDSA authorisation, MIP-0033 scoped grants): the byte recipes, signers, InboxEntry, GrantViewSeal, the grant mailbox, and grant requests, written from the specification text.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kuiralabs/midnight-account.git",
+    "directory": "account"
+  },
+  "homepage": "https://github.com/kuiralabs/midnight-account#readme",
+  "bugs": {
+    "url": "https://github.com/kuiralabs/midnight-account/issues"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

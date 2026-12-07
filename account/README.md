@@ -1,10 +1,11 @@
 # @kuiralabs/midnight-account
 
-A runtime-free client library for Midnight's account contract, written from the text of MIP-0012 (custody), MIP-0013 (device authorisation) and Midnight Passport's signature-schemes and scoped-grants drafts, never from Passport's code.
+A client library for Midnight's account contract that needs no Midnight runtime, written from the text of MIP-0012 (native asset custody), MIP-0013 (account authorisation), MIP-0030 (ECDSA authorisation) and MIP-0033 (scoped grants), never from Midnight Passport's code. Experimental and not audited: it has run on a local ledger-9 network and on stagenet, not on Preview, Preprod or Mainnet.
 
 It holds:
-- `crypto/`: bytes, curves, JubJub, wire forms, and the v1 (Schnorr) and k1 (ECDSA) signatures
-- `account/`: the MIP-0013 device recipes
-- `grants/`: the grants draft's recipes, the k1 envelope, key validation and `client_id` normalisation, the GrantViewSeal, the grant mailbox, and grant requests as links
+- `crypto/`: bytes, curves, JubJub, wire forms, the v1 (Schnorr over JubJub) and k1 (ECDSA over secp256k1) signatures, X25519, and the sealing suite every sealed form shares
+- `account/`: the MIP-0012 and MIP-0013 byte recipes (device entries, boot commitments, challenges) and the inbox entry that lets the account's key holder find every coin from chain data
+- `grants/`: MIP-0033's recipes, the k1 envelope, grantee key validation, `client_id` normalisation, issuance, the GrantViewSeal, the grant and owner-device mailboxes, device codes, and grant requests and responses as links
+- `x402/`: an agent's authorisation of an x402 payment made from its grant
 
-Its one runtime dependency is `@noble/curves`. The ledger-9 code that runs the contract on chain is `@kuiralabs/midnight-account-chain`.
+Its runtime dependencies are `@noble/ciphers`, `@noble/curves` and `@noble/hashes`. The ledger-9 code that runs the contract on chain is `@kuiralabs/midnight-account-chain`. Source: https://github.com/kuiralabs/midnight-account

@@ -1,4 +1,4 @@
-// The compiled account run in process on compact-runtime 0.20, with no chain:
+// The compiled account run in process on compact-runtime 0.21, with no chain:
 // the contract's constructor builds its first state, and each impure circuit
 // runs against the current circuit context and hands back the next. It is the
 // little the contract tests need from a simulator: deploy at an address and a

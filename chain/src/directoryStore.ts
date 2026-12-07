@@ -1,6 +1,6 @@
 // The SDK's stores over a directory the application names: owner.json and
 // roster.json, the layout every account so far was made with, so the records
-// of accounts made by mn and by the bench open unchanged. owner.json also
+// of accounts made by earlier versions of mn open unchanged. owner.json also
 // holds the owner device's secret, as it always has; the owner store reads
 // and writes the account's records around it, and the device keys read and
 // write the device beside them.

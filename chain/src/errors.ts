@@ -71,7 +71,7 @@ export class AccountRefusalError extends Error {
 
 // A transaction the node refused at admission (its `Invalid Transaction`
 // with a custom code), so it never entered a block. 231 is the ledger's
-// OutsideTimeToDismiss (docs/findings/node-time-to-dismiss-unshielded-deposit.md).
+// OutsideTimeToDismiss.
 export class NodeRefusalError extends Error {
   override readonly name = 'NodeRefusalError';
   readonly code: number;

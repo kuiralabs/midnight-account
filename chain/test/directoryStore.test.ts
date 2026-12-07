@@ -1,6 +1,6 @@
 // The SDK's owner store over a directory: the layout every account so far
 // was made with, owner.json and roster.json, so the records of accounts
-// made by mn and by the bench open unchanged.
+// made by earlier versions of mn open unchanged.
 
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
