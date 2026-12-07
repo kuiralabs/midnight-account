@@ -12,7 +12,7 @@ import type { JubjubSignature } from './wire.ts';
 const U64_LIMIT = 1n << 64n;
 const SCALAR_BYTES = 32;
 const SCALAR_MASK = (1n << 252n) - 1n;
-const NONCE_TAG = 'midnight-bench:v1:nonce';
+const NONCE_TAG = 'midnight-account:v1:nonce';
 
 // `c = h as Field`, then `ecMulGenerator(s) == R + ecMul(pk, c)`. The cast is
 // range-checked against the field modulus, so an `h` at or above it has no

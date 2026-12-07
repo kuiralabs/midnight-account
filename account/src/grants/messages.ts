@@ -22,7 +22,7 @@
 //   then    n       client_id, ASCII
 //
 // A request with no caller is version 1, so every version-1 link still reads.
-// The link is `midnight-mandate:grant-request?r=` and the form, base64url:
+// The link is `midnight-account:grant-request?r=` and the form, base64url:
 // 276 characters with a 16-byte client_id, and up to about 600 with the
 // longest one the form admits.
 
@@ -60,7 +60,17 @@ const REQUEST_VERSION_WITH_CALLER = 0x02;
 const ARM_CODE: Readonly<Record<Arm, number>> = { v1: 0, k1: 1 };
 const COORDINATE_BYTES = 32;
 const MAX_CLIENT_ID_BYTES = 255;
-export const GRANT_REQUEST_LINK_PREFIX = 'midnight-mandate:grant-request?r=';
+export const GRANT_REQUEST_LINK_PREFIX = 'midnight-account:grant-request?r=';
+
+// Links written before the scheme was renamed (midnight-account-chain 0.4.0-rc.0 and
+// earlier, and the apps built on it) are still read; only the current scheme is written.
+const EARLIER_GRANT_REQUEST_LINK_PREFIX = 'midnight-mandate:grant-request?r=';
+
+// The encoded form after whichever of a link's accepted prefixes it starts with, or undefined.
+const linkBody = (link: string, prefixes: readonly string[]): string | undefined => {
+  const prefix = prefixes.find((candidate) => link.startsWith(candidate));
+  return prefix === undefined ? undefined : link.slice(prefix.length);
+};
 
 const ANY_COIN_KEY = 0;
 
@@ -147,8 +157,9 @@ export const grantRequestLink = (request: GrantRequest): string =>
   GRANT_REQUEST_LINK_PREFIX + base64UrlOf(encodeGrantRequest(request));
 
 export const grantRequestFromLink = (link: string): GrantRequest => {
-  if (!link.startsWith(GRANT_REQUEST_LINK_PREFIX)) throw new Error('invalid_request: not a grant request link');
-  return decodeGrantRequest(linkBytes(link.slice(GRANT_REQUEST_LINK_PREFIX.length)));
+  const body = linkBody(link, [GRANT_REQUEST_LINK_PREFIX, EARLIER_GRANT_REQUEST_LINK_PREFIX]);
+  if (body === undefined) throw new Error('invalid_request: not a grant request link');
+  return decodeGrantRequest(linkBytes(body));
 };
 
 // ── JSON forms ──────────────────────────────────────────────────────────────
@@ -265,10 +276,12 @@ export const scopeFromJson = (json: ScopeJson): GrantScope => ({
 // grantee verifies it exactly as a mailbox message.
 //
 // Its compact form is grant_id (32) || the message's parts (192 each); the
-// link is `midnight-mandate:grant-response?r=` and the form, base64url.
+// link is `midnight-account:grant-response?r=` and the form, base64url.
 export type SealedResponse = { readonly grantId: Bytes32; readonly parts: readonly Uint8Array[] };
 
-export const GRANT_RESPONSE_LINK_PREFIX = 'midnight-mandate:grant-response?r=';
+export const GRANT_RESPONSE_LINK_PREFIX = 'midnight-account:grant-response?r=';
+
+const EARLIER_GRANT_RESPONSE_LINK_PREFIX = 'midnight-mandate:grant-response?r=';
 
 const PART_BYTES = 192;
 
@@ -285,6 +298,7 @@ export const sealedResponseLink = (response: SealedResponse): string =>
   GRANT_RESPONSE_LINK_PREFIX + base64UrlOf(encodeSealedResponse(response));
 
 export const sealedResponseFromLink = (link: string): SealedResponse => {
-  if (!link.startsWith(GRANT_RESPONSE_LINK_PREFIX)) throw new Error('invalid_request: not a grant response link');
-  return decodeSealedResponse(linkBytes(link.slice(GRANT_RESPONSE_LINK_PREFIX.length)));
+  const body = linkBody(link, [GRANT_RESPONSE_LINK_PREFIX, EARLIER_GRANT_RESPONSE_LINK_PREFIX]);
+  if (body === undefined) throw new Error('invalid_request: not a grant response link');
+  return decodeSealedResponse(linkBytes(body));
 };

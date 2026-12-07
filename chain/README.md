@@ -15,35 +15,17 @@ The libraries the SDK is built and tested with (`package.json`, dev dependencies
 
 The SDK does not bring its own copy of Midnight's libraries: compact-js, compact-runtime, the midnight-js packages, ledger-v9 and onchain-runtime-v4 are peer dependencies, so the application installs one copy of each. Each peer accepts exactly two versions, the ledger-9 finals above or the set stagenet runs (compact-runtime 0.18.0-rc.1, midnight-js 5.0.0-beta.6, ledger-v9 1.0.0-rc.3, onchain-runtime-v4 4.0.0-rc.3), and the package ships a build of the contract for each (`Account`, and `AccountStagenet` from Compact 0.33.0-rc.2); `src/build.ts` loads the one that matches the installed compact-runtime. `test/oneRuntime.test.ts` holds the onchain-runtime-v4 peer to the version midnight-js-protocol pins.
 
-The local network in `infra/docker-compose.yml` pins:
-
-| Component | Image |
-|---|---|
-| Node | `midnightntwrk/midnight-node:2.1.0-rc.2` |
-| Indexer | `midnight-bench/indexer-standalone:4.4.0-rc.5-3e9f6374`, built locally from midnight-indexer at commit `3e9f6374` |
-| Proof server | `midnightntwrk/proof-server:9.0.0-rc.8` |
-
-The compose file was written on 30 September 2026 for the ledger-9 release candidates (its header gives ledger 9.1.0.0-rc.5) and has not changed since. At that time no published indexer image was on ledger rc.5, so the indexer is built from source, and node 2.1.0-rc.2 was the newest node version that indexer carried metadata for. This repository records no run of the current package set (ledger-v9 1.0.0) against it.
+The local network is `mn localnet up` from [midnight-cli](https://github.com/kuiralabs/midnight-cli): a node, an indexer and a proof server on published ledger-9 images, at the endpoints the SDK's `undeployed` network names (node `127.0.0.1:9944`, indexer `127.0.0.1:8088`, proof server `127.0.0.1:6300`). Any ledger-9 node, indexer and proof server at those addresses will do.
 
 Preview, Preprod and Mainnet run ledger 9. The account has not been run on any of them: it has been run on a local ledger-9 network and, with stagenet's library set, on stagenet.
 
 ## Running
 
-Build the indexer image once. Use the release profile, which is the Dockerfile's default:
+Start the local network:
 
 ```
-git clone https://github.com/midnightntwrk/midnight-indexer && cd midnight-indexer
-git checkout 3e9f6374
-docker build --build-arg RUST_VERSION=$(sed -nr 's/channel = "(.*)"/\1/p' rust-toolchain.toml) \
-  -t midnight-bench/indexer-standalone:4.4.0-rc.5-3e9f6374 -f indexer-standalone/Dockerfile .
-```
-
-Start the local network. The indexer needs a 32-byte hex secret in `infra/.env`, which git ignores. The compose project is named `midnight-bench-localnet`:
-
-```
-cd infra
-echo "APP__INFRA__SECRET=$(openssl rand -hex 32)" > .env
-docker compose up -d
+npm install -g midnight-wallet-cli
+mn localnet up
 ```
 
 Compile with keys:
@@ -134,7 +116,7 @@ The owner's response to a grant request travels on chain, sealed to the agent's 
 - **Finding it.** The agent computes its grant id, walks the inbox with its read key, and checks the message against the record's commitments and `enc_key`.
 - **Re-seals.** After a rotation they arrive the same way, so the agent picks up the new secret by reading the chain again.
 - **Fallback.** The owner also hands the same sealed message to its courier, and an issue returns it, which an application can show as a link or a QR code. Nothing in it is in clear, and the agent verifies it exactly as a mailbox message. An agent session opened with `mailboxOnly` ignores it.
-- **Grant requests** travel as a link (`midnight-mandate:grant-request?r=…`, the prefix `../account/src/grants/messages.ts` defines): 276 characters with a 16-byte `client_id` and no caller pin, up to about 600 with the longest the form admits. An agent shows it and an owner's issue takes it.
+- **Grant requests** travel as a link (`midnight-account:grant-request?r=…`, the prefix `../account/src/grants/messages.ts` defines; links with the earlier `midnight-mandate:` scheme are still read): 276 characters with a 16-byte `client_id` and no caller pin, up to about 600 with the longest the form admits. An agent shows it and an owner's issue takes it.
 
 ### On chain
 

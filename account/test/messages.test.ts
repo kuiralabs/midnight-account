@@ -7,6 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { describe, it } from 'node:test';
 import {
   GRANT_REQUEST_LINK_PREFIX,
+  GRANT_RESPONSE_LINK_PREFIX,
   type GrantRequest,
   decodeGrantRequest,
   encodeGrantRequest,
@@ -112,6 +113,16 @@ describe('the grant request', () => {
   it('names its link scheme once', () => {
     assert.ok(grantRequestLink(v1Request()).startsWith(GRANT_REQUEST_LINK_PREFIX));
   });
+
+  it('writes the midnight-account scheme', () => {
+    assert.equal(GRANT_REQUEST_LINK_PREFIX, 'midnight-account:grant-request?r=');
+  });
+
+  it('still reads a link written with the earlier midnight-mandate scheme', () => {
+    const request = v1Request();
+    const earlier = grantRequestLink(request).replace(GRANT_REQUEST_LINK_PREFIX, 'midnight-mandate:grant-request?r=');
+    assert.deepEqual(grantRequestFromLink(earlier), grantRequestFromLink(grantRequestLink(request)));
+  });
 });
 
 describe('the sealed response', () => {
@@ -128,6 +139,13 @@ describe('the sealed response', () => {
 
   it('refuses another link and a form that is not whole inbox entries', () => {
     assert.throws(() => sealedResponseFromLink(grantRequestLink(v1Request())), /not a grant response link/);
-    assert.throws(() => sealedResponseFromLink('midnight-mandate:grant-response?r=' + Buffer.from(new Uint8Array(33)).toString('base64url')), /whole inbox entries/);
+    assert.throws(() => sealedResponseFromLink(GRANT_RESPONSE_LINK_PREFIX + Buffer.from(new Uint8Array(33)).toString('base64url')), /whole inbox entries/);
+  });
+
+  it('writes the midnight-account scheme, and still reads the earlier midnight-mandate one', () => {
+    assert.equal(GRANT_RESPONSE_LINK_PREFIX, 'midnight-account:grant-response?r=');
+    const response = { grantId: fresh(), parts: [new Uint8Array(192).fill(7)] };
+    const earlier = sealedResponseLink(response).replace(GRANT_RESPONSE_LINK_PREFIX, 'midnight-mandate:grant-response?r=');
+    assert.deepEqual(sealedResponseFromLink(earlier), response);
   });
 });
