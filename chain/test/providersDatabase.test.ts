@@ -11,7 +11,6 @@ import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import type { FeeWallet } from '../src/providers.ts';
 import { TEST_STORE_PASSWORD, testContext } from './support.ts';
-import { privateStatesOf } from '../src/midnightJs.ts';
 
 const ACCOUNT = 'ab'.repeat(32);
 const made: string[] = [];
@@ -31,9 +30,9 @@ describe("the account's private state", () => {
   it('is kept in the database the caller names', async () => {
     const database = join(temporaryDirectory(), 'agent-db');
     const providers = accountProviders(testContext(), wallet, { store: 'named', database, password: () => TEST_STORE_PASSWORD });
-    await privateStatesOf(providers.privateStateProvider, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    await providers.privateStateProvider.forContract(ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     assert.ok(existsSync(database));
-    assert.deepEqual(await privateStatesOf(providers.privateStateProvider, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await providers.privateStateProvider.forContract(ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
   });
 
   it('leaves the working directory alone', async () => {
@@ -43,7 +42,7 @@ describe("the account's private state", () => {
     process.chdir(workingDirectory);
     try {
       const providers = accountProviders(testContext(), wallet, { store: 'elsewhere', database, password: () => TEST_STORE_PASSWORD });
-      await privateStatesOf(providers.privateStateProvider, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+      await providers.privateStateProvider.forContract(ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
       assert.ok(existsSync(database));
       assert.deepEqual(readdirSync(workingDirectory), []);
     } finally {
@@ -58,8 +57,8 @@ describe("the account's private state", () => {
   it('is encrypted with the password the application gives, and read back only with it', async () => {
     const database = join(temporaryDirectory(), 'secret-db');
     const written = accountProviders(testContext(), wallet, { store: 'secret', database, password: () => TEST_STORE_PASSWORD }).privateStateProvider;
-    await privateStatesOf(written, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    await written.forContract(ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     const other = accountProviders(testContext(), wallet, { store: 'secret', database, password: () => 'Wb3%nK8&pX5*hJ1!' }).privateStateProvider;
-    await assert.rejects(privateStatesOf(other, ACCOUNT).get(PRIVATE_STATE_ID));
+    await assert.rejects(other.forContract(ACCOUNT).get(PRIVATE_STATE_ID));
   });
 });

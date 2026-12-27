@@ -1,23 +1,23 @@
 # chain
 
-The account contract's SDK on ledger 9. This package builds the same `../account/contract/Account.compact` as the library, with the same Compact 0.36.0: midnight-js 5.0.0 and the wallet SDK 2.0.0 run on compact-runtime 0.21.0, which a 0.36.0 build targets, and the library's tests run the contract on that runtime too. The contract exports 32 circuits: MIP-0033's 30-circuit roster, plus `append_inbox_batch` on both device arms.
+The account contract's SDK on ledger 9. This package builds the same `../account/contract/Account.compact` as the library, with the same Compact 0.37.0: midnight-js 6.0.0 and the wallet SDK 2.0.1 run on compact-runtime 0.22.0, which a 0.37.0 build targets, and the library's tests run the contract on that runtime too. The contract exports 32 circuits: MIP-0033's 30-circuit roster, plus `append_inbox_batch` on both device arms.
 
 ## The stack
 
-The libraries the SDK is built and tested with (`package.json`, dev dependencies):
+The libraries the SDK is built and tested with (`package.json`, dev dependencies), the set in Midnight's compatibility matrix of 4 December 2026:
 
 | Component | Version |
 |---|---|
-| Compact | 0.36.0 (runtime 0.21.0) |
-| midnight-js | 5.0.0, with testkit-js 5.0.0 (midnight-js-network-id 5.0.0-rc.5, its last release) |
-| Ledger | `@midnightntwrk/ledger-v9` 1.0.0, `@midnightntwrk/onchain-runtime-v4` 4.0.0, compact-js 3.0.0 |
-| Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.0 |
+| Compact | 0.37.0, language 0.29.0 (runtime `@midnight-ntwrk/compact-runtime` 0.22.0) |
+| midnight-js | `@midnightntwrk/midnight-js-*` 6.0.0, with `@midnightntwrk/testkit-js` 6.0.0 |
+| Ledger | `@midnightntwrk/ledger-v9` 1.0.2, `@midnightntwrk/onchain-runtime-v4` 4.0.2, `@midnightntwrk/compact-js` 6.1.0 |
+| Wallet SDK | `@midnightntwrk/wallet-sdk` 2.0.1 |
 
-The SDK does not bring its own copy of Midnight's libraries: compact-js, compact-runtime, the midnight-js packages, ledger-v9 and onchain-runtime-v4 are peer dependencies, so the application installs one copy of each. Each peer accepts exactly two versions, the ledger-9 finals above or the set stagenet runs (compact-runtime 0.18.0-rc.1, midnight-js 5.0.0-beta.6, ledger-v9 1.0.0-rc.3, onchain-runtime-v4 4.0.0-rc.3), and the package ships a build of the contract for each (`Account`, and `AccountStagenet` from Compact 0.33.0-rc.2); `src/build.ts` loads the one that matches the installed compact-runtime. `test/oneRuntime.test.ts` holds the onchain-runtime-v4 peer to the version midnight-js-protocol pins.
+The SDK does not bring its own copy of Midnight's libraries: compact-js, compact-runtime, the midnight-js packages, ledger-v9 and onchain-runtime-v4 are peer dependencies, so the application installs one copy of each. Each peer asks for exactly the version above, and the package ships one build of the contract (`Account`), for compact-runtime 0.22.0. midnight-js takes the network id from the providers the SDK builds over the application's context, so the SDK sets no process-wide network id. `test/oneRuntime.test.ts` holds the onchain-runtime-v4 peer to the version midnight-js-protocol pins.
 
 The local network is `mn localnet up` from [midnight-cli](https://github.com/kuiralabs/midnight-cli): a node, an indexer and a proof server on published ledger-9 images, at the endpoints the SDK's `undeployed` network names (node `127.0.0.1:9944`, indexer `127.0.0.1:8088`, proof server `127.0.0.1:6300`). Any ledger-9 node, indexer and proof server at those addresses will do.
 
-Preview, Preprod and Mainnet run ledger 9. The account has not been run on any of them: it has been run on a local ledger-9 network and, with stagenet's library set, on stagenet.
+Preview, Preprod and Mainnet run ledger 9. The account has not been run on any of them: it has been run on a local ledger-9 network and, an earlier build with an earlier library set, on stagenet.
 
 ## Running
 
@@ -33,19 +33,17 @@ Compile with keys:
 ```
 npm install                        # in the repository root; it builds the library
 npm run compile                    # in chain/: the 32 circuits, with proving keys
-npm run compile:stagenet           # the stagenet build, with Compact 0.33.0-rc.2
 ```
 
 This repository holds the library and the SDK. Applications, such as `mn grant` in [midnight-cli](https://github.com/kuiralabs/midnight-cli), supply the rest: the wallet that pays, the stores, the command line, and the deploys, grants and payments themselves.
 
 ## Networks
 
-The SDK knows the networks the account runs on (`KNOWN_NETWORKS`, from the `context` and `browser` entry points). Each names its id, its name in midnight-wallet-connector, the build that runs it, and its node and indexer. An application picks one with `knownNetwork(name)`, or with no name the one its install's build runs, and gives the endpoints with its own proof server to `networkOf`. A network the build does not run is refused (`NetworkBuildMismatchError`), as is a name the list does not hold (`UnknownNetworkError`). Nothing in the SDK reads the list itself.
+The SDK knows the networks the account runs on (`KNOWN_NETWORKS`, from the `context` and `browser` entry points). Each names its id, its name in midnight-wallet-connector, and its node and indexer. An application picks one with `knownNetwork(name)`, or with no name the local network, and gives the endpoints with its own proof server to `networkOf`. A name the list does not hold is refused (`UnknownNetworkError`). Nothing in the SDK reads the list itself.
 
-| Name | Build | Node | Indexer |
-|---|---|---|---|
-| `undeployed` | `Account` (the ledger-9 finals) | `http://127.0.0.1:9944` | `http://127.0.0.1:8088/api/v4/graphql` |
-| `stagenet` | `AccountStagenet` (stagenet's set) | `https://rpc.stagenet.shielded.tools` | `https://indexer.stagenet.shielded.tools/api/v4/graphql` |
+| Name | Node | Indexer |
+|---|---|---|
+| `undeployed` | `http://127.0.0.1:9944` | `http://127.0.0.1:8088/api/v4/graphql` |
 
 ## Deploying
 
@@ -57,10 +55,7 @@ The deploy (`src/deploy.ts`) therefore goes in waves:
 
 Then midnight-js's own `findDeployedContract` checks every on-chain key against the build. On 30 September 2026, with the 30-circuit contract built by Compact 0.35.0, the roster's keys came to 73,806 bytes and the deploy took four transactions in about 75 seconds on the local network.
 
-The maintenance updates are built by hand on the ledger-v9 API, not through midnight-js's `submitInsertVerifierKeyTx`:
-- compact-js before 3.0.0 (2.5.5-rc.7, which stagenet's set pins, and 3.0.0-rc.3) wraps inserted keys at contract-operation version `'v3'`, which expects a `verifier-key[v6]` header.
-- A ZKIR v3 build writes `verifier-key[v7]`, which needs version `'v4'`, so on those versions the SDK path fails before a transaction exists.
-- compact-js 3.0.0 binds `'v4'` on ledger 9. The update built here is the one compact-js builds, at the version the key carries, so it works under either.
+The maintenance updates are built by hand on the ledger-v9 API, not through midnight-js's `submitInsertVerifierKeyTx`, which inserts one key per transaction: each update here carries as many keys as fit the budget, and the last one the retirement too. Each insert is the one compact-js builds on ledger 9, at contract-operation version `'v4'`, the version of the `verifier-key[v7]` keys a ZKIR v3 build writes.
 
 The last update also retires the maintenance authority (MIP-0033, section 6.7): it replaces the authority with an empty committee at threshold 1, which can sign nothing. After it, no one can change the contract's rules.
 

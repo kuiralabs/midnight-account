@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { ZKConfigRegistry, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { ZKConfigRegistry, hashVerifierKey } from '@midnightntwrk/midnight-js-types';
 import { ACCOUNT_BUILD } from '../src/account.ts';
 import { ACCOUNT_BUILD_ID, ArtefactFetchError, BUILD_RELEASE, artefactCache, artefactFailureIn } from '../src/artefacts.ts';
 import { describeProgress } from '../src/progress.ts';

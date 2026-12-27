@@ -1,8 +1,8 @@
 // The account's ledger read from a contract state as the chain serves it: a
-// ledger-v9 ContractState, which is what contractStateAt gives under either
-// midnight-js line. The compiled contract reads compact-runtime's own state
-// classes, a separate copy from ledger-v9's, so handing it ledger-v9's state
-// as it is fails with "expected instance of ChargedState".
+// ledger-v9 ContractState, which is what contractStateAt gives. The compiled
+// contract reads compact-runtime's own state classes, a separate copy from
+// ledger-v9's, so handing it ledger-v9's state as it is fails with "expected
+// instance of ChargedState".
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';

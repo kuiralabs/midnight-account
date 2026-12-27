@@ -5,7 +5,7 @@
 // working directory.
 
 import { isAbsolute } from 'node:path';
-import { NodeZkConfigProvider } from '@midnight-ntwrk/midnight-js-node-zk-config-provider';
+import { NodeZkConfigProvider } from '@midnightntwrk/midnight-js-node-zk-config-provider';
 import type { ArtefactCache } from './artefacts.ts';
 import { type AccountContext, type Clock, type DatabaseCheck, contextOf } from './context.ts';
 import type { ProgressListener } from './progress.ts';
@@ -35,7 +35,6 @@ export const accountContext = ({ network, artefacts, clock, progress }: ContextO
 // `newPassword` (providers.ts).
 export const changePrivateStatePassword = (
   wallet: Pick<FeeWallet, 'getCoinPublicKey'>,
-  contractAddress: string,
   location: PrivateStateLocation,
   newPassword: () => string | Promise<string>,
-): Promise<PrivateStatePasswordChange> => changePrivateStatePasswordWith({ checkDatabase: absoluteDatabase }, wallet, contractAddress, location, newPassword);
+): Promise<PrivateStatePasswordChange> => changePrivateStatePasswordWith({ checkDatabase: absoluteDatabase }, wallet, location, newPassword);

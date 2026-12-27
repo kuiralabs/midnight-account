@@ -9,7 +9,7 @@ Found by reading every module of the chain package, 18 October 2026, and each no
 | Ambient dependency | What replaces it |
 |---|---|
 | The network's endpoints, read from the environment when a module loads | A network the application names, given to every entry point |
-| The network id set process-wide on import | Set when the application builds its context; a second network in one process is refused with a typed failure |
+| The network id set process-wide on import | The context's network, which midnight-js reads from the providers the SDK builds over that context, so one process can act on more than one network |
 | Records in a state directory chosen by environment variables and a profile name | The application's stores, through the ports below |
 | Proving keys located by environment variables | An artefact source the application names |
 | Progress printed with `console.log` | Events to a progress listener |
@@ -53,7 +53,7 @@ Passport's SDK is a design. Its proposed seams line up with these ports, so conv
 | Fee / DUST sponsorship | Fee wallet |
 | Storage / sync | Owner store, device keys, agent store, private-state location |
 | Indexer / view key | The network's indexer, and the reader |
-| The registry of contract builds it detects and binds | No registry: two builds of the contract (`Account`, `AccountStagenet`), and the one that matches the installed compact-runtime is loaded |
+| The registry of contract builds it detects and binds | No registry: one build of the contract (`Account`), for the compact-runtime the application installs |
 
 ## The entry points
 
@@ -72,7 +72,7 @@ Each is a module of its own (`src/entry/`) in the package's exports; nothing els
 | **addresses** | anyone | Shielded addresses as wallets write them, for one network |
 | **errors** | everyone | The failures an application can tell apart, below |
 | **testing** | an application with stores of its own | The suites every owner store and agent store must pass |
-| **contract** | an application that names the contract | The compiled contract, its circuits, the ledger's types, the build this install loads and where it is, read-only |
+| **contract** | an application that names the contract | The compiled contract, its circuits, the ledger's types and where the build is, read-only |
 
 ## The failures
 
@@ -83,9 +83,6 @@ The SDK raises these from its calls; an application tells them apart by class an
 | `AccountRefusalError` | The account's own checks refused a call, named by the contract's assertion exactly as `Account.compact` states it. Recognised only in compact-runtime's own error for exactly one of the contract's assertions; it fails before a proof exists, so nothing was sent |
 | `NodeRefusalError` | The node refused a transaction at admission, by its code (231 is the ledger's time-to-dismiss bound) |
 | `ArtefactFetchError` | A proving key could not be fetched into the cache, or was not this build's |
-| `CallerPinUnsupportedError` | A grant that pins a calling contract, asked of a build with no caller pin (the stagenet build); refused before any transaction |
-| `NetworkConflictError` | A second network in one process |
-| `NetworkBuildMismatchError` | A known network the build this install loads does not run |
 | `UnknownNetworkError` | A network name the SDK's list does not hold |
 | `AccountOnRecordError` | A deploy into a store that already holds an account |
 | `DeployInFlightError` | A deploy whose records name an account that may still land |
@@ -101,6 +98,6 @@ This repository holds the library and the SDK. Applications, such as `mn grant` 
 
 ## How the rules are kept
 
-- A test (`test/rules.test.ts`) parses every SDK module and fails on a read of the environment or any other use of `process` but its id, console output, the system clock outside the default clock (and the stores' test suite), the network id set outside the context, a file written outside the artefact cache and the directory store, or an import of anything but the SDK's own modules, its compiled contract and its dependencies (an import of the package itself, or of testkit-js, is refused).
+- A test (`test/rules.test.ts`) parses every SDK module and fails on a read of the environment or any other use of `process` but its id, console output, the system clock outside the default clock (and the stores' test suite), a file written outside the artefact cache and the directory store, or an import of anything but the SDK's own modules, its compiled contract and its dependencies (an import of the package itself, or of testkit-js, is refused).
 - The owner store and the agent store each have a suite (the `testing` entry point) that any implementation must pass. The SDK's directory store runs the owner-store suite, and so does `mn grant`'s sealed owner store.
 - A test (`test/exports.test.ts`) holds the package's exports, the entry modules and the build's list to one another.

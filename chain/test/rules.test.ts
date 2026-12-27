@@ -2,10 +2,10 @@
 // rather than trusted to review. Each module under src/ is parsed, so a
 // string or a comment can neither hide a breach nor fake one: the SDK reads
 // no environment and prints nothing (it touches `process` only for its id),
-// reads the system clock only as the default clock, sets the network id only
-// from the context, writes files only where an application named, and
-// imports only its own modules, its compiled contract and its dependencies,
-// never the application side of this repository or the test kit.
+// reads the system clock only as the default clock, writes files only where
+// an application named, and imports only its own modules, its compiled
+// contract and its dependencies, never the application side of this
+// repository or the test kit.
 
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -86,10 +86,6 @@ describe('the SDK', () => {
     assert.deepEqual(where(readsClock), ['context.ts', 'testing.ts']);
   });
 
-  it('sets the network id midnight-js reads only when a context is built', () => {
-    assert.deepEqual(where((node) => isIdentifier(node, 'setNetworkId')), ['context.ts']);
-  });
-
   it('writes files only in the artefact cache and the directory store, under the directories an application names', () => {
     const writers = modules.filter(({ source }) => importsFrom(source, FS_MODULES).some((declaration) => importedNames(declaration).some((name) => name === '*' || name === 'default' || WRITES.test(name))));
     assert.deepEqual(writers.map(({ name }) => name).sort(), WRITERS);
@@ -100,7 +96,7 @@ describe('the SDK', () => {
       specifiersOf(source)
         .filter((specifier) => {
           if (specifier === '<computed>') return true;
-          if (!specifier.startsWith('.')) return specifier.startsWith('@kuiralabs/midnight-account-chain') || specifier === '@midnight-ntwrk/testkit-js';
+          if (!specifier.startsWith('.')) return specifier.startsWith('@kuiralabs/midnight-account-chain') || specifier === '@midnightntwrk/testkit-js';
           const target = resolve(dirname(path), specifier);
           return !target.startsWith(`${SDK}/`) && !target.startsWith(`${CONTRACT}/`);
         })

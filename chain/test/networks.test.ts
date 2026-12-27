@@ -1,41 +1,27 @@
-// The networks an application chooses from: each names the build that runs
-// it, a network is refused under a build that does not run it, and with none
-// named the one the install's build runs is chosen. Under this repository's
-// install (the ledger-9 finals) that is the local ledger-9 network.
+// The networks an application chooses from: a network is found by its name,
+// a name the list does not hold is refused, and with none named the local
+// ledger-9 network is chosen.
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { networkOf } from '../src/context.ts';
-import { KNOWN_NETWORKS, NetworkBuildMismatchError, UnknownNetworkError, knownNetwork } from '../src/networks.ts';
+import { KNOWN_NETWORKS, UnknownNetworkError, knownNetwork } from '../src/networks.ts';
 
 describe('the known networks', () => {
-  it("is, with none named, the network the install's build runs", () => {
-    assert.equal(knownNetwork(undefined).networkId, 'undeployed');
-    assert.equal(knownNetwork(undefined, 'AccountStagenet').networkId, 'stagenet');
+  it('is, with none named, the local ledger-9 network', () => {
+    assert.deepEqual(knownNetwork(undefined), KNOWN_NETWORKS.undeployed);
   });
 
-  it('holds one network per build, so the build names its network', () => {
-    const networks = Object.values(KNOWN_NETWORKS);
-    assert.equal(new Set(networks.map((known) => known.build)).size, networks.length);
-  });
-
-  it('is the network named, when the build runs it', () => {
-    const stagenet = knownNetwork('stagenet', 'AccountStagenet');
-    assert.deepEqual(stagenet, KNOWN_NETWORKS.stagenet);
-    assert.equal(stagenet.connectorId, 'StageNet');
-  });
-
-  it('refuses a network the build does not run, naming both', () => {
-    assert.throws(
-      () => knownNetwork('stagenet', 'Account'),
-      (error: unknown) => error instanceof NetworkBuildMismatchError && error.code === 'NETWORK_BUILD_MISMATCH' && error.network === 'stagenet' && error.networkBuild === 'AccountStagenet' && error.build === 'Account',
-    );
+  it('is the network named', () => {
+    const undeployed = knownNetwork('undeployed');
+    assert.deepEqual(undeployed, KNOWN_NETWORKS.undeployed);
+    assert.equal(undeployed.connectorId, 'Undeployed');
   });
 
   it('refuses a name it does not know, naming the ones it does', () => {
     assert.throws(
       () => knownNetwork('preview'),
-      (error: unknown) => error instanceof UnknownNetworkError && error.code === 'UNKNOWN_NETWORK' && error.network === 'preview' && error.known.join() === 'undeployed,stagenet',
+      (error: unknown) => error instanceof UnknownNetworkError && error.code === 'UNKNOWN_NETWORK' && error.network === 'preview' && error.known.join() === 'undeployed',
     );
   });
 

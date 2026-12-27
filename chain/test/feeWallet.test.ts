@@ -10,8 +10,8 @@ import { inspect } from 'node:util';
 import { after, describe, it } from 'node:test';
 import { hexOf, k1PublicKey, k1SecretKey, v1PublicKey, v1SecretKey } from '@kuiralabs/midnight-account';
 import { sampleSigningKey } from '@midnight-ntwrk/compact-runtime';
-import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
-import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
+import type { MidnightProvider, WalletProvider } from '@midnightntwrk/midnight-js-types';
+import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
 import { EMPTY_PRIVATE_STATE } from '../src/account.ts';
 import { AccountOnRecordError, deployAccount } from '../src/deploy.ts';
 import { JubjubDevice, K256Device, freshOwnerDevice, ownerDeviceFromSecret } from '../src/device.ts';
@@ -20,7 +20,6 @@ import { directoryOwnerStore } from '../src/directoryStore.ts';
 import { PRIVATE_STATE_ID, accountProviders } from '../src/providers.ts';
 import { openSessionOver } from '../src/session.ts';
 import { TEST_STORE_PASSWORD, testContext } from './support.ts';
-import { privateStatesOf } from '../src/midnightJs.ts';
 
 const records = mkdtempSync(join(tmpdir(), 'bench-records-'));
 const stores = mkdtempSync(join(tmpdir(), 'bench-stores-'));
@@ -61,14 +60,14 @@ describe('providers over a wallet the caller brings', () => {
 
   it('keep a private-state store per wallet: one wallet never reads another\'s', async () => {
     const first = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
-    await privateStatesOf(first, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
-    assert.deepEqual(await privateStatesOf(first, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    await first.forContract(ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await first.forContract(ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
     const again = accountProviders(context, feeWallet('11'.repeat(32)), LOCATION).privateStateProvider;
-    assert.deepEqual(await privateStatesOf(again, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await again.forContract(ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
 
     const other = accountProviders(context, feeWallet('22'.repeat(32)), LOCATION).privateStateProvider;
-    assert.equal(await privateStatesOf(other, ACCOUNT).get(PRIVATE_STATE_ID), null);
+    assert.equal(await other.forContract(ACCOUNT).get(PRIVATE_STATE_ID), null);
   });
 });
 
@@ -90,11 +89,11 @@ describe('a store written before accountProviders built its own providers', () =
       accountId: Buffer.from(wallet.getCoinPublicKey()).toString('hex'),
     });
     const signingKey = sampleSigningKey();
-    await privateStatesOf(before, ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+    await before.forContract(ACCOUNT).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
     await before.setSigningKey(ACCOUNT, signingKey);
 
     const now = accountProviders(context, wallet, location).privateStateProvider;
-    assert.deepEqual(await privateStatesOf(now, ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
+    assert.deepEqual(await now.forContract(ACCOUNT).get(PRIVATE_STATE_ID), EMPTY_PRIVATE_STATE);
     assert.deepEqual(await now.getSigningKey(ACCOUNT), signingKey);
   });
 });

@@ -12,7 +12,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ENTRY = fileURLToPath(new URL('../src/entry/browser.ts', import.meta.url));
-const NODE_ONLY_PACKAGES = ['@midnight-ntwrk/midnight-js-node-zk-config-provider'];
+const NODE_ONLY_PACKAGES = ['@midnightntwrk/midnight-js-node-zk-config-provider'];
 const NODE_ONLY = [/from ['"]node:/, /import\(['"]node:/, /\bBuffer\b/, /\bprocess\./, /\brequire\(/, /from ['"](fs|path|os|url|crypto|stream|child_process|worker_threads)['"]/];
 const IMPORT = /(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
 

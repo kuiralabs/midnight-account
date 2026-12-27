@@ -2,14 +2,14 @@
 // its own private-state store: the owner's coin store and the maintenance
 // authority's key, and the agent's coin store, never shared.
 
-import { httpClientProofProvider } from '@midnight-ntwrk/midnight-js-http-client-proof-provider';
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
-import { levelPrivateStateProvider } from '@midnight-ntwrk/midnight-js-level-private-state-provider';
-import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
+import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-private-state-provider';
+import type { MidnightProvider, MidnightProviders, WalletProvider } from '@midnightntwrk/midnight-js-types';
 import type { AccountCircuitId, AccountPrivateState } from './account.ts';
 import { hexOf, utf8Bytes } from '@kuiralabs/midnight-account';
 import type { AccountContext } from './context.ts';
-import { midnightConfigOf, privateStatesOf } from './midnightJs.ts';
+import { midnightConfigOf } from './midnightJs.ts';
 
 export const PRIVATE_STATE_ID = 'account';
 
@@ -74,22 +74,19 @@ export type PrivateStatePasswordChange = { readonly alreadyMoved: boolean; reado
 const OLD_PASSWORD_REFUSED = /Old password is incorrect/;
 
 // Moves the account's private state at `location`, under `location.password`,
-// to `newPassword`: the private states of the contract at `contractAddress`
-// (on the beta line, which rotates one contract's; 5.0.0 rotates every
-// contract's in the store) and the signing keys beside them, each store in one batch, so each is under
-// the old password or the new one, never part of each. A store already under
+// to `newPassword`: the private states of every contract in the store and the
+// signing keys beside them, each store in one batch, so each is under the old
+// password or the new one, never part of each. A store already under
 // the new password is left as it is, so a move interrupted between the two
 // stores is finished by running it again. A store under neither is refused.
 // The database is checked by `context`'s check: nodeContext.ts gives Node's.
 export const changePrivateStatePasswordWith = async (
   context: Pick<AccountContext, 'checkDatabase'>,
   wallet: Pick<FeeWallet, 'getCoinPublicKey'>,
-  contractAddress: string,
   location: PrivateStateLocation,
   newPassword: () => string | Promise<string>,
 ): Promise<PrivateStatePasswordChange> => {
   const provider = privateStateAt(context, wallet, location);
-  privateStatesOf(provider, contractAddress);
   const move = async (rotate: typeof provider.changePassword): Promise<number | undefined> => {
     try {
       return (await rotate(location.password, newPassword)).entriesMigrated;

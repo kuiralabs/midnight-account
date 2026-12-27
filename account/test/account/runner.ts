@@ -1,4 +1,4 @@
-// The compiled account run in process on compact-runtime 0.21, with no chain:
+// The compiled account run in process on compact-runtime 0.22, with no chain:
 // the contract's constructor builds its first state, and each impure circuit
 // runs against the current circuit context and hands back the next. It is the
 // little the contract tests need from a simulator: deploy at an address and a
@@ -47,6 +47,7 @@ export class ContractRunner<PS, L, C> {
           const circuit = impure[String(name)];
           if (circuit === undefined) return undefined;
           return async (...args: unknown[]) => {
+            this.#beginTransaction();
             const { result, context: next } = await circuit(this.#context, ...args);
             this.#context = next;
             return result;
@@ -85,6 +86,25 @@ export class ContractRunner<PS, L, C> {
     } finally {
       this.#setCaller(undefined);
     }
+  }
+
+  // Each call is a transaction of its own, as on chain: it starts from the
+  // ledger state, the private state and the block (time and caller) the last
+  // call left, with no effects of its own yet. compactc 0.37's kernel refuses
+  // a nullifier or commitment the call's effects already hold, so effects
+  // carried over from an earlier call would refuse a coin spent again.
+  #beginTransaction(): void {
+    const previous = this.#context.callContext;
+    const fresh = createCircuitContext<PS>({
+      circuitId: 'circuit',
+      contractAddress: this.contractAddress,
+      coinPublicKeyOrZswapState: COIN_PUBLIC_KEY,
+      contractState: previous.currentQueryContext.state as never,
+      privateState: previous.currentPrivateState as PS,
+      time: previous.time,
+    });
+    fresh.callContext.currentQueryContext.block = previous.currentQueryContext.block;
+    this.#context = fresh;
   }
 
   #setCaller(caller: PublicAddress | undefined): void {

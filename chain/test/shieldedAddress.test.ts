@@ -8,7 +8,7 @@ import { MidnightBech32m, ShieldedAddress, ShieldedCoinPublicKey, ShieldedEncryp
 import { fromHex, hexOf } from '@kuiralabs/midnight-account';
 import { parseShieldedAddress } from '../src/addresses.ts';
 import { ZswapSecretKeys } from '@midnightntwrk/ledger-v9';
-import { getShieldedSeed } from '@midnight-ntwrk/testkit-js';
+import { getShieldedSeed } from '@midnightntwrk/testkit-js';
 
 const NETWORK_ID = 'undeployed';
 // A local network's third genesis seed, whose shielded keys are derived as its wallet derives them (the Zswap role of account 0, key 0).

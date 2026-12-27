@@ -3,7 +3,7 @@
 // proves, so a client that only watches (an agent connector before it can pay
 // fees, say) needs no wallet at all.
 
-import { indexerPublicDataProvider } from '@midnight-ntwrk/midnight-js-indexer-public-data-provider';
+import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { type Bytes32, type GrantKey, type GrantScope, fromHex, grantIdFor, hexOf, readPkHash, sha256, spentCommitPreimage, x25519PublicOf } from '@kuiralabs/midnight-account';
 import type { Ledger } from '../managed/Account/contract/index.js';
 import { accountLedgerOf } from './build.ts';

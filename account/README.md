@@ -1,6 +1,6 @@
 # @kuiralabs/midnight-account
 
-A client library for Midnight's account contract that needs no Midnight runtime, written from the text of MIP-0012 (native asset custody), MIP-0013 (account authorisation), MIP-0030 (ECDSA authorisation) and MIP-0033 (scoped grants), never from Midnight Passport's code. Experimental and not audited: it has run on a local ledger-9 network and on stagenet, not on Preview, Preprod or Mainnet.
+A client library for Midnight's account contract that needs no Midnight runtime, written from the text of MIP-0012 (native asset custody), MIP-0013 (account authorisation), MIP-0030 (ECDSA authorisation) and MIP-0033 (scoped grants), never from Midnight Passport's code. Experimental and not audited: it has run on a local ledger-9 network, and an earlier build on stagenet, not on Preview, Preprod or Mainnet.
 
 It holds:
 - `crypto/`: bytes, curves, JubJub, wire forms, the v1 (Schnorr over JubJub) and k1 (ECDSA over secp256k1) signatures, X25519, and the sealing suite every sealed form shares

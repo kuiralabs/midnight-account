@@ -7,11 +7,11 @@ It is an independent implementation of these Midnight Improvement Proposals, wri
 - [MIP-0030](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0030-ecdsa-account-authorisation.md), ECDSA authorisation: its k1 (secp256k1) device and boot recipes, written from the signature-schemes draft at Passport commit `55aa287`
 - [MIP-0033](https://github.com/midnightntwrk/midnight-improvement-proposals/blob/main/mips/mip-0033-scoped-grants.md), scoped grants, written from the scoped-grants draft with its caller revision (`spec_version = 3`) at Passport commit `cd34638`
 
-All four are Proposed. This implementation is experimental and has not been audited. It has run on a local ledger-9 network and on stagenet, not on Preview, Preprod or Mainnet. Its first application is `mn grant` in [midnight-cli](https://github.com/kuiralabs/midnight-cli).
+All four are Proposed. This implementation is experimental and has not been audited. It has run on a local ledger-9 network, and an earlier build on stagenet, not on Preview, Preprod or Mainnet. Its first application is `mn grant` in [midnight-cli](https://github.com/kuiralabs/midnight-cli).
 
 ## Where it stands
 
-**The contract** (`account/contract/Account.compact`, Compact toolchain 0.36.0) exports 32 circuits:
+**The contract** (`account/contract/Account.compact`, Compact toolchain 0.37.0) exports 32 circuits:
 - 20 account circuits: the two permissionless deposits, activation of a dormant account by its committed key on each device arm (JubJub and k1), and, behind the device seam on each arm, the three withdrawals, adding and removing a device, rotating the encryption key, appending to the inbox, and appending up to four inbox entries under one signature (`append_inbox_batch`, an addition of this implementation)
 - 6 grant lifecycle circuits: issue, revoke and revoke-all on each device arm
 - 6 grant twins: the three withdrawals for each grantee arm, JubJub and k1
@@ -29,24 +29,23 @@ It also exports 40 pure circuits: the derivations and challenges the texts defin
 **Evidence:**
 - Passport's 36 published vectors for the caller revision agree three ways, on both grantee arms: Passport's compiled contract, this library's recipes, and this contract's compiled circuits.
 - Passport's 3 pinned signatures verify. The k1 ones verify in the low-S form given and in the high-S form, and not for a key issued under the other envelope. The v1 one is rebuilt from its challenge's arguments, with its grind nonce found again.
-- Every device call in the contract tests is signed from the library's recipes and executed by the compiled contract in process, on compact-runtime 0.21.0 (`account/test/account/runner.ts`).
+- Every device call in the contract tests is signed from the library's recipes and executed by the compiled contract in process, on compact-runtime 0.22.0 (`account/test/account/runner.ts`).
 
 ## Running
 
-Node 22.18 or later, and the Compact toolchain 0.36.0 (`compact update 0.36.0`).
+Node 22.18 or later, and the Compact toolchain 0.37.0 (`compact update 0.37.0`).
 
 The repository is two npm workspaces, `account/` and `chain/`, installed together from the root with one lockfile:
 
 ```
 npm install                 # also builds the library into account/dist/
 npm run compile -w chain    # the contract with its proving keys, into chain/managed/ (about 4.5 GB)
-npm run compile:stagenet -w chain  # the stagenet build the chain package also ships (Compact 0.33.0-rc.2)
 npm test                    # both packages; the library compiles its own copy of the contract without proving keys first
 npm run typecheck
 npm run build               # both packages as JavaScript, in their dist/
 ```
 
-The library's tests and typecheck need only `npm install`; the chain package's need the two compiles above.
+The library's tests and typecheck need only `npm install`; the chain package's need the compile above.
 
 ## Packages
 

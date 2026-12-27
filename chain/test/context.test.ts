@@ -1,15 +1,20 @@
 // The network an application names, and the context every entry point
-// takes. midnight-js keeps the network id for the whole process, so a
-// second network in one process is refused rather than silently switched.
+// takes. midnight-js reads the network id from the providers, so each
+// context's providers carry its own network, and two networks can be acted
+// on in one process.
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import { NetworkConflictError, networkOf } from '../src/context.ts';
+import { networkOf } from '../src/context.ts';
 import { accountContext } from '../src/nodeContext.ts';
+import { type FeeWallet, accountProviders } from '../src/providers.ts';
+import { TEST_STORE_PASSWORD } from './support.ts';
 
 const ENDPOINTS = { networkId: 'undeployed', node: 'http://127.0.0.1:9944', indexer: 'http://127.0.0.1:8088/api/v4/graphql', proofServer: 'http://127.0.0.1:6300' };
 const ARTEFACTS = '/nowhere';
+// Only what the providers read of a wallet: its coin key, which scopes the store.
+const WALLET = { getCoinPublicKey: () => 'c0'.repeat(32) } as unknown as FeeWallet;
+const LOCATION = { database: '/nowhere/db', store: 'account', password: () => TEST_STORE_PASSWORD };
 
 describe('the network an application names', () => {
   it('derives the WebSocket endpoints from the http ones', () => {
@@ -32,18 +37,16 @@ describe('the network an application names', () => {
 });
 
 describe('the context', () => {
-  it('sets the network id midnight-js reads', () => {
-    accountContext({ network: networkOf(ENDPOINTS), artefacts: ARTEFACTS });
-    assert.equal(getNetworkId(), 'undeployed');
+  it("gives midnight-js the network's id on the providers", () => {
+    const context = accountContext({ network: networkOf(ENDPOINTS), artefacts: ARTEFACTS });
+    assert.equal(accountProviders(context, WALLET, LOCATION).config.networkId, 'undeployed');
   });
 
-  it('takes the same network again', () => {
-    assert.doesNotThrow(() => accountContext({ network: networkOf(ENDPOINTS), artefacts: ARTEFACTS }));
-  });
-
-  it('refuses a second network in the same process', () => {
-    assert.throws(() => accountContext({ network: networkOf({ ...ENDPOINTS, networkId: 'preview' }), artefacts: ARTEFACTS }), NetworkConflictError);
-    assert.equal(getNetworkId(), 'undeployed');
+  it('acts on a second network in the same process, each context on its own', () => {
+    const undeployed = accountContext({ network: networkOf(ENDPOINTS), artefacts: ARTEFACTS });
+    const preview = accountContext({ network: networkOf({ ...ENDPOINTS, networkId: 'preview' }), artefacts: ARTEFACTS });
+    assert.equal(accountProviders(preview, WALLET, LOCATION).config.networkId, 'preview');
+    assert.equal(accountProviders(undeployed, WALLET, LOCATION).config.networkId, 'undeployed');
   });
 
   it('refuses proving artefacts at a relative directory', () => {

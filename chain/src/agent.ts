@@ -25,8 +25,8 @@ import {
   viewMatchesEncKey,
   x25519PublicOf,
 } from '@kuiralabs/midnight-account';
-import { createUnprovenCallTx, submitCallTx } from '@midnight-ntwrk/midnight-js-contracts';
-import { type FinalizedTx, SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
+import { createUnprovenCallTx, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
+import { type FinalizedTx, SucceedEntirely } from '@midnightntwrk/midnight-js-types';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import type { ShieldedAddress } from './addresses.ts';
 import { type DiscoveredCoin, changeCoinOf, readAccountZswap, sentCoinOf, walkInbox } from './coins.ts';

@@ -6,8 +6,7 @@
 // naming its own. This module runs anywhere; the context a Node
 // application builds from a directory or the SDK's cache is nodeContext.ts's.
 
-import { getNetworkId, setNetworkId } from '@midnight-ntwrk/midnight-js-network-id';
-import type { ZKConfigProvider } from '@midnight-ntwrk/midnight-js-types';
+import type { ZKConfigProvider } from '@midnightntwrk/midnight-js-types';
 import { type ProgressListener, ignoreProgress } from './progress.ts';
 
 // A network's endpoints. The WebSocket ones follow from the http(s) ones:
@@ -89,36 +88,15 @@ export const namedDatabase: DatabaseCheck = (database) => {
   if (database === '') throw new Error('the private-state database needs a name');
 };
 
-// midnight-js keeps one network id for the whole process, so one process can
-// act on one network only.
-export class NetworkConflictError extends Error {
-  override readonly name = 'NetworkConflictError';
-  readonly current: string;
-  readonly requested: string;
-
-  constructor(current: string, requested: string) {
-    super(`this process acts on the ${current} network; midnight-js keeps one network id per process, so it cannot act on ${requested} too`);
-    this.current = current;
-    this.requested = requested;
-  }
-}
-
-const currentNetworkId = (): string | undefined => {
-  try {
-    return getNetworkId();
-  } catch {
-    return undefined;
-  }
-};
-
 // The system's clock: the default wherever the SDK reads the time, and the
 // one that judges a file's age, which the file system stamps by it.
 export const systemClock: Clock = () => new Date();
 
 // The context over keys the application supplies, as a page builds it.
-export const contextOf = ({ network, keys, checkDatabase = namedDatabase, clock = systemClock, progress = ignoreProgress }: CoreContextOptions): AccountContext => {
-  const current = currentNetworkId();
-  if (current !== undefined && current !== network.networkId) throw new NetworkConflictError(current, network.networkId);
-  setNetworkId(network.networkId);
-  return { network, keys, checkDatabase, clock, progress };
-};
+export const contextOf = ({ network, keys, checkDatabase = namedDatabase, clock = systemClock, progress = ignoreProgress }: CoreContextOptions): AccountContext => ({
+  network,
+  keys,
+  checkDatabase,
+  clock,
+  progress,
+});

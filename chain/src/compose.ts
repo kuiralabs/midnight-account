@@ -22,16 +22,16 @@
 // the node refuses the transaction as malformed
 // (`EffectsCheck(CommitmentsNeqClaimedShieldedReceives)`).
 
-import { createUnprovenCallTx, submitTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { createUnprovenCallTx, submitTx } from '@midnightntwrk/midnight-js-contracts';
 import { ContractCallPrototype, communicationCommitmentRandomness } from '@midnightntwrk/ledger-v9';
-import { type UnprovenTx, encodeContractKeyLocation, hashVerifierKey } from '@midnight-ntwrk/midnight-js-types';
+import { type UnprovenTx, encodeContractKeyLocation, hashVerifierKey } from '@midnightntwrk/midnight-js-types';
 import { type SealedCoin, fromHex, sealInboxEntry } from '@kuiralabs/midnight-account';
 import { accountLedgerOf } from './build.ts';
 import { type AccountCircuitId, EMPTY_PRIVATE_STATE, compiledAccount } from './account.ts';
 import { contractCoinCommitment } from './coins.ts';
 import { classifying } from './errors.ts';
 import type { AccountContext } from './context.ts';
-import { contractStateAt, privateStatesOf, unprovenTransactionOf, unprovenTxOf } from './midnightJs.ts';
+import { contractStateAt, unprovenTransactionOf, unprovenTxOf } from './midnightJs.ts';
 import { type AccountProviders, type FeeWallet, PRIVATE_STATE_ID, type PrivateStateLocation, accountProviders } from './providers.ts';
 
 const CLAIM_CIRCUIT = 'deposit_shielded';
@@ -44,7 +44,7 @@ export type UnprovenCall = { readonly circuitId: AccountCircuitId; readonly unpr
 // stays, empty.
 export const payeeProviders = async (context: AccountContext, wallet: FeeWallet, payee: string, location: PrivateStateLocation): Promise<AccountProviders> => {
   const providers = accountProviders(context, wallet, location);
-  await privateStatesOf(providers.privateStateProvider, payee).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
+  await providers.privateStateProvider.forContract(payee).set(PRIVATE_STATE_ID, EMPTY_PRIVATE_STATE);
   return providers;
 };
 

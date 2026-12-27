@@ -4,8 +4,8 @@
 // break every agent payment (an object of one fails the other's checks:
 // "expected instance of StateValue", seen on a local chain). So the SDK
 // asks the application for the runtime (a peer dependency), at exactly the
-// version midnight-js-protocol pins, in each library set it serves, and the
-// application installs that one copy for all three.
+// version midnight-js-protocol pins, and the application installs that one
+// copy for all three.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { describe, it } from 'node:test';
 
 const RUNTIME = '@midnightntwrk/onchain-runtime-v4';
-const PROTOCOL = '@midnight-ntwrk/midnight-js-protocol';
+const PROTOCOL = '@midnightntwrk/midnight-js-protocol';
 
 type Manifest = { readonly dependencies?: Readonly<Record<string, string>>; readonly peerDependencies?: Readonly<Record<string, string>> };
 const readManifest = (path: string): Manifest => JSON.parse(readFileSync(path, 'utf8'));
@@ -40,9 +40,7 @@ describe("Midnight's on-chain runtime", () => {
   it('is asked of the application at exactly the version midnight-js-protocol pins, and at no other', () => {
     const pinned = protocol.dependencies?.[RUNTIME];
     assert.ok(pinned !== undefined && /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(pinned), `${PROTOCOL} pins ${RUNTIME} exactly`);
-    const asked = (sdk.peerDependencies?.[RUNTIME] ?? '').split('||').map((version) => version.trim());
-    assert.ok(asked.includes(pinned), `the SDK asks for ${RUNTIME} ${pinned}`);
-    assert.ok(asked.every((version) => /^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)), 'every version asked for is exact');
+    assert.equal(sdk.peerDependencies?.[RUNTIME], pinned, `the SDK asks for ${RUNTIME} ${pinned} and no other version`);
     assert.equal(sdk.dependencies?.[RUNTIME], undefined, 'the SDK installs no copy of its own');
   });
 });

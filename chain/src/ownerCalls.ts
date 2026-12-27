@@ -5,7 +5,7 @@
 // that failed in part can never leave it wrong.
 
 import { type Bytes32, type GrantScope, type HeldCoin, INBOX_BATCH_SIZE, INBOX_ENTRY_BYTES, type Point, issueArguments, issueCall, pointCoordinates } from '@kuiralabs/midnight-account';
-import { createUnprovenCallTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { createUnprovenCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { type AccountCircuitArguments, compiledAccount } from './account.ts';
 import type { UnprovenCall } from './compose.ts';
 import type { Connection } from './connect.ts';

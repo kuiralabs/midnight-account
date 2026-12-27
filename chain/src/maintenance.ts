@@ -3,19 +3,17 @@
 // retires that authority with the last of them.
 //
 // Built by hand on the ledger-v9 API rather than through midnight-js's
-// submitInsertVerifierKeyTx: compact-js before 3.0.0 (2.5.5-rc.7, the
-// version stagenet's set pins, and 3.0.0-rc.3) wraps every inserted key at
-// contract-operation version 'v3', which expects a `verifier-key[v6]` header,
-// while a ZKIR v3 build writes `verifier-key[v7]`, whose version is 'v4'. The
-// insert then fails before a transaction exists. compact-js 3.0.0 binds 'v4'
-// on ledger 9. The update below is the same one compact-js builds, with the
-// version the key carries, so it holds under either.
+// submitInsertVerifierKeyTx, which inserts one key per transaction: each
+// update here carries many keys, and the last one the retirement too. Each
+// insert is the one compact-js builds on ledger 9, at contract-operation
+// version 'v4', the version of the `verifier-key[v7]` keys a ZKIR v3 build
+// writes.
 //
 // Keys are packed into as few updates as fit a byte budget. The grants draft
 // section 6.7 measured the per-update ceiling between 29,484 accepted and
 // 32,229 refused verifier bytes, and packs to 25,000; so does this.
 
-import { submitTx } from '@midnight-ntwrk/midnight-js-contracts';
+import { submitTx } from '@midnightntwrk/midnight-js-contracts';
 import {
   ContractMaintenanceAuthority,
   ContractOperationVersionedVerifierKey,
@@ -29,7 +27,7 @@ import {
   VerifierKeyInsert,
   signData,
 } from '@midnightntwrk/ledger-v9';
-import { SucceedEntirely } from '@midnight-ntwrk/midnight-js-types';
+import { SucceedEntirely } from '@midnightntwrk/midnight-js-types';
 import type { AccountCircuitId } from './account.ts';
 import type { AccountContext } from './context.ts';
 import { contractStateAt, unprovenTxOf } from './midnightJs.ts';

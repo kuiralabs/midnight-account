@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
-import type { MidnightProvider, WalletProvider } from '@midnight-ntwrk/midnight-js-types';
+import type { MidnightProvider, WalletProvider } from '@midnightntwrk/midnight-js-types';
 import { DeployInFlightError, UnknownRecordAgeError, deployOwnerAccount } from '../src/deploy.ts';
 import { freshOwnerDevice } from '../src/device.ts';
 import { directoryOwnerStore } from '../src/directoryStore.ts';

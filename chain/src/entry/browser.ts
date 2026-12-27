@@ -7,8 +7,8 @@
 // through a KeySource the page builds. The deploy, the directory store and
 // the artefact cache are Node's, in the other entry points.
 
-export { type AccountContext, type Clock, type CoreContextOptions, type DatabaseCheck, type KeySource, type Network, type NetworkEndpoints, NetworkConflictError, contextOf, namedDatabase, networkOf, systemClock } from '../context.ts';
-export { type KnownNetwork, type KnownNetworkName, KNOWN_NETWORKS, NetworkBuildMismatchError, UnknownNetworkError, knownNetwork } from '../networks.ts';
+export { type AccountContext, type Clock, type CoreContextOptions, type DatabaseCheck, type KeySource, type Network, type NetworkEndpoints, contextOf, namedDatabase, networkOf, systemClock } from '../context.ts';
+export { type KnownNetwork, type KnownNetworkName, KNOWN_NETWORKS, UnknownNetworkError, knownNetwork } from '../networks.ts';
 export { type ProgressEvent, type ProgressListener, type Step, describeProgress } from '../progress.ts';
 export { type FetchedKeysOptions, type KeyCache, fetchedKeys } from '../fetchKeys.ts';
 export { type Connection, connectOver } from '../connect.ts';
@@ -35,9 +35,8 @@ export { type LocalOwnerDevice, type OwnerDevice, DeviceNotOnAccountError, Jubju
 export { type ChangeJson, type OwnerRecord, type OwnerStore, type Roster, type RosterEntry, type RosterStatus, EMPTY_ROSTER } from '../ownerStore.ts';
 export { type ConnectorFeeApi, feeWalletOver } from '../feeWallet.ts';
 export { type AccountReader, type GrantStanding, type SlotStanding, accountReader, findGrant, grantStanding, opensSpentCommit } from '../reader.ts';
-export { type AccountAssertion, ACCOUNT_ASSERTIONS, AccountRefusalError, ArtefactFetchError, CallerPinUnsupportedError, NodeRefusalError, accountRefusalOf, nodeRefusalOf } from '../errors.ts';
+export { type AccountAssertion, ACCOUNT_ASSERTIONS, AccountRefusalError, ArtefactFetchError, NodeRefusalError, accountRefusalOf, nodeRefusalOf } from '../errors.ts';
 export { type AccountCircuitId, ACCOUNT_CIRCUITS, NIGHT } from '../account.ts';
-export { type AccountBuildName, ACCOUNT_BUILD_NAME, supportsCallerPin } from '../build.ts';
 // The grant request an agent sends, the owner's response, and a device's
 // code (the library's forms).
 export { type DeviceCode, type GrantRequest, deviceCodeOf, grantRequestFromLink, identityCodeOf, joinCodeOf, parseDeviceCode, sealedResponseLink } from '@kuiralabs/midnight-account';
