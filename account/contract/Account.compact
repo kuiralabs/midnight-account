@@ -12,7 +12,7 @@ import CompactStandardLibrary;
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-// MIP-0012 section 8; the grants draft section 4.1 sets it to 2.
+// MIP-0012 section 8; the scoped-grants caller revision sets it to 3.
 export sealed ledger spec_version: Uint<8>;
 
 // MIP-0012 section 3.
